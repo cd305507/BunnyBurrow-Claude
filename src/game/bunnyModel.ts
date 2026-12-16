@@ -113,13 +113,25 @@ export function createBunnyRig(
     color: FUR_PALETTES[initialAppearance.furColor].primary,
     map: furTex ?? null,
     bumpMap: furTex ?? null,
-    bumpScale: 0.012,
-    roughness: 0.86,
+    bumpScale: 1.3,
+    roughness: 0.95,
     metalness: 0.0,
     sheen: 1.0,
-    sheenRoughness: 0.72,
+    sheenRoughness: 0.5,
     sheenColor: new THREE.Color(0xfff4e2),
   });
+  // Soft Fresnel rim so the fur reads warm and backlit instead of plastic
+  const addFurRim = (mat: THREE.MeshPhysicalMaterial, strength: number) => {
+    mat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        `#include <dithering_fragment>
+        float furRim = 1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
+        gl_FragColor.rgb += vec3(1.0, 0.9, 0.72) * pow(furRim, 2.4) * ${strength.toFixed(2)};`,
+      );
+    };
+  };
+  addFurRim(furMat, 0.42);
 
   const bellyMat = new THREE.MeshPhysicalMaterial({
     color: FUR_PALETTES[initialAppearance.furColor].belly,
@@ -127,9 +139,12 @@ export function createBunnyRig(
     roughness: 0.88,
     metalness: 0.0,
     sheen: 0.9,
-    sheenRoughness: 0.78,
+    sheenRoughness: 0.55,
     sheenColor: new THREE.Color(0xfffaf0),
+    bumpMap: furTex ?? null,
+    bumpScale: 1.0,
   });
+  addFurRim(bellyMat, 0.3);
 
   const innerEarMat = new THREE.MeshPhysicalMaterial({
     color: FUR_PALETTES[initialAppearance.furColor].innerEar,
@@ -330,7 +345,7 @@ export function createBunnyRig(
 
   // 1. Primary Silhouette: Smooth Plump Torso
   const torsoGeo = new THREE.SphereGeometry(0.365, 28, 22);
-  torsoGeo.scale(0.96, 1.18, 1.08);
+  torsoGeo.scale(1.04, 1.06, 1.02);
   const torso = new THREE.Mesh(torsoGeo, furMat);
   torso.position.set(0, 0.52, 0);
   torso.castShadow = true;
@@ -341,7 +356,7 @@ export function createBunnyRig(
   const bellyGeo = new THREE.SphereGeometry(0.275, 22, 18);
   bellyGeo.scale(0.86, 1.05, 0.66);
   const belly = new THREE.Mesh(bellyGeo, bellyMat);
-  belly.position.set(0, 0.5, 0.21);
+  belly.position.set(0, 0.48, 0.225);
   bodyPivot.add(belly);
 
   // 3. Customizable Explorer / Toadstool / Honeybee Backpack + Hip Satchel
@@ -484,10 +499,11 @@ export function createBunnyRig(
 
   // 5. Head Group (High-Res Smooth Silhouette + Warm Blush)
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 1.03, 0.07);
+  headGroup.position.set(0, 1.02, 0.07);
+  headGroup.scale.setScalar(1.14);
   bodyPivot.add(headGroup);
 
-  const headGeo = new THREE.SphereGeometry(0.32, 28, 22);
+  const headGeo = new THREE.SphereGeometry(0.32, 40, 30);
   headGeo.scale(1.07, 0.96, 1.02);
   const headMesh = new THREE.Mesh(headGeo, furMat);
   headMesh.castShadow = true;
@@ -495,15 +511,16 @@ export function createBunnyRig(
   headGroup.add(headMesh);
 
   // Plump cheeks + soft rosy blush
-  const cheekGeo = new THREE.SphereGeometry(0.14, 16, 14);
+  const cheekGeo = new THREE.SphereGeometry(0.085, 18, 14);
+  cheekGeo.scale(1.08, 0.82, 0.72);
   const blushGeo = new THREE.SphereGeometry(0.082, 14, 12);
   blushGeo.scale(1.15, 0.72, 0.45);
   [-1, 1].forEach((side) => {
     const cheek = new THREE.Mesh(cheekGeo, bellyMat);
-    cheek.position.set(side * 0.18, -0.07, 0.2);
+    cheek.position.set(side * 0.062, -0.105, 0.282);
     const blush = new THREE.Mesh(blushGeo, blushMat);
-    blush.position.set(side * 0.215, -0.045, 0.245);
-    blush.rotation.y = side * 0.45;
+    blush.position.set(side * 0.205, -0.075, 0.25);
+    blush.rotation.y = side * 0.62;
     headGroup.add(cheek, blush);
   });
 
@@ -511,25 +528,27 @@ export function createBunnyRig(
   const snout = new THREE.Mesh(new THREE.SphereGeometry(0.115, 18, 14), bellyMat);
   snout.scale.set(1.15, 0.84, 0.9);
   snout.position.set(0, -0.055, 0.275);
+  snout.visible = false; // retired: the soft whisker pads read cuter
   headGroup.add(snout);
 
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.054, 14, 12), noseMat);
-  nose.scale.set(1.25, 0.82, 0.85);
-  nose.position.set(0, -0.01, 0.348);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 12), noseMat);
+  nose.scale.set(1.35, 0.85, 0.8);
+  nose.position.set(0, -0.058, 0.318);
   headGroup.add(nose);
 
   // Large Expressive Animated-Film Eyes + Dual Catchlights
-  const eyeGeo = new THREE.SphereGeometry(0.062, 18, 16);
-  const mainGlintGeo = new THREE.SphereGeometry(0.02, 10, 10);
-  const subGlintGeo = new THREE.SphereGeometry(0.01, 8, 8);
+  const eyeGeo = new THREE.SphereGeometry(0.078, 28, 20);
+  const mainGlintGeo = new THREE.SphereGeometry(0.023, 12, 10);
+  const subGlintGeo = new THREE.SphereGeometry(0.011, 10, 8);
   [-1, 1].forEach((side) => {
     const eye = new THREE.Mesh(eyeGeo, irisMat);
-    eye.scale.set(0.95, 1.08, 0.85);
-    eye.position.set(side * 0.145, 0.058, 0.262);
+    eye.scale.set(0.92, 1.12, 0.62);
+    eye.position.set(side * 0.14, 0.02, 0.262);
+    eye.rotation.y = side * 0.4;
     const mainGlint = new THREE.Mesh(mainGlintGeo, eyeHighlightMat);
-    mainGlint.position.set(side * 0.145 + 0.018, 0.082, 0.308);
+    mainGlint.position.set(side * 0.14 + 0.012 - side * 0.01, 0.052, 0.31);
     const subGlint = new THREE.Mesh(subGlintGeo, eyeHighlightMat);
-    subGlint.position.set(side * 0.145 - 0.015, 0.036, 0.304);
+    subGlint.position.set(side * 0.14 - 0.014 + side * 0.016, -0.014, 0.312);
     headGroup.add(eye, mainGlint, subGlint);
   });
 
@@ -712,7 +731,7 @@ export function createBunnyRig(
 
   // 5d. Glasses (Cozy Round Specs, Starlight Sunglasses, Blossom Heart Specs)
   const glassesRoundGroup = new THREE.Group();
-  glassesRoundGroup.position.set(0, 0.055, 0.315);
+  glassesRoundGroup.position.set(0, 0.022, 0.315);
   [-1, 1].forEach((side) => {
     const rim = new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.014, 10, 22), brassMat);
     rim.position.set(side * 0.145, 0, 0);
@@ -728,7 +747,7 @@ export function createBunnyRig(
   headGroup.add(glassesRoundGroup);
 
   const glassesStarGroup = new THREE.Group();
-  glassesStarGroup.position.set(0, 0.058, 0.32);
+  glassesStarGroup.position.set(0, 0.025, 0.32);
   const starShape = new THREE.Shape();
   for (let i = 0; i < 10; i++) {
     const r = i % 2 === 0 ? 0.115 : 0.055;
@@ -755,7 +774,7 @@ export function createBunnyRig(
   headGroup.add(glassesStarGroup);
 
   const glassesHeartGroup = new THREE.Group();
-  glassesHeartGroup.position.set(0, 0.055, 0.32);
+  glassesHeartGroup.position.set(0, 0.022, 0.32);
   const heartShape = new THREE.Shape();
   heartShape.moveTo(0, -0.085);
   heartShape.bezierCurveTo(0.095, -0.02, 0.115, 0.075, 0.05, 0.092);
@@ -782,16 +801,16 @@ export function createBunnyRig(
   // 6. Dual Articulated Smooth Ears
   const buildEar = () => {
     const earPivot = new THREE.Group();
-    const outerGeo = new THREE.CapsuleGeometry(0.082, 0.39, 12, 18);
-    outerGeo.scale(1.02, 1.0, 0.56);
+    const outerGeo = new THREE.CapsuleGeometry(0.1, 0.37, 12, 22);
+    outerGeo.scale(1.05, 1.0, 0.58);
     const outer = new THREE.Mesh(outerGeo, furMat);
     outer.position.y = 0.235;
     outer.castShadow = true;
 
-    const innerGeo = new THREE.CapsuleGeometry(0.048, 0.29, 10, 14);
-    innerGeo.scale(1.0, 1.0, 0.45);
+    const innerGeo = new THREE.CapsuleGeometry(0.062, 0.29, 10, 18);
+    innerGeo.scale(1.0, 1.0, 0.4);
     const inner = new THREE.Mesh(innerGeo, innerEarMat);
-    inner.position.set(0, 0.225, 0.031);
+    inner.position.set(0, 0.225, 0.04);
 
     earPivot.add(outer, inner);
     return earPivot;
@@ -963,7 +982,7 @@ export function createBunnyRig(
 
     // Nose twitching
     const twitchBurst = Math.max(0, Math.sin(time * 2.1)) * Math.sin(time * 26);
-    nose.position.y = -0.01 + twitchBurst * 0.012;
+    nose.position.y = -0.058 + twitchBurst * 0.01;
     nose.scale.set(1.25 + Math.abs(twitchBurst) * 0.08, 0.82, 0.85);
 
     if (speed > 0.3 && isGrounded) {
