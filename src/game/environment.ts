@@ -979,6 +979,212 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
     });
   };
 
+
+  // ===========================================================================
+  // Storybook prop kit: timber framing, 3D windows, shutters, lanterns, barrels,
+  // flowerbeds & picket fences (purely visual; collisions are unchanged)
+  // ===========================================================================
+  const kitBox = (w: number, h: number, d: number) => trackGeo(new THREE.BoxGeometry(w, h, d));
+  const kitBeam = (parent: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3, t: number, mat: THREE.Material) => {
+    const dir = b.clone().sub(a);
+    const m = new THREE.Mesh(kitBox(t, dir.length(), t * 0.8), mat);
+    m.position.copy(a).add(b).multiplyScalar(0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    m.castShadow = true;
+    m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  };
+  const kitDarkWood = trackMat(new THREE.MeshStandardMaterial({ color: 0x5e4030, roughness: 0.86, map: materials.woodTimber.map }));
+  const kitIron = trackMat(new THREE.MeshStandardMaterial({ color: 0x3e3833, roughness: 0.55, metalness: 0.6 }));
+  const kitLanternGlass = trackMat(new THREE.MeshStandardMaterial({ color: 0xffe2a6, emissive: 0xffb24a, emissiveIntensity: 1.6, roughness: 0.3 }));
+  const kitStaveTex = trackTex((() => {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 128;
+    const x = c.getContext('2d')!;
+    for (let i = 0; i < 16; i++) {
+      const v = (i * 37) % 24 - 12;
+      x.fillStyle = `rgb(${146 + v},${98 + v},${56 + v * 0.6})`;
+      x.fillRect(i * 16, 0, 16, 128);
+      x.fillStyle = 'rgba(55,30,12,0.55)';
+      x.fillRect(i * 16, 0, 2, 128);
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    return t;
+  })());
+  const kitStaveMat = trackMat(new THREE.MeshStandardMaterial({ map: kitStaveTex, roughness: 0.85 }));
+  const kitSoilMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x6b4a32, roughness: 1 }));
+  const kitFenceMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xb48a5e, roughness: 0.85, map: materials.woodPlank.map }));
+  const kitBloomMats = [0xf06d8f, 0xffd23f, 0xf7f3ea, 0xb98ae0, 0xff8a4c, 0xe84a5f].map((c) =>
+    trackMat(new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, emissive: c, emissiveIntensity: 0.12 })),
+  );
+  const kitBloomGeo = trackGeo(new THREE.SphereGeometry(0.06, 10, 8));
+  const kitLeafGeo = trackGeo(organicBlob(0.09, 2, 0.12, 2.2));
+  const kitBarrelGeo = trackGeo(new THREE.LatheGeometry(
+    Array.from({ length: 11 }, (_, i) => new THREE.Vector2(0.36 + 0.07 * Math.sin((Math.PI * i) / 10), (i / 10) * 1.0)),
+    28,
+  ));
+  const kitHoopGeo = trackGeo(new THREE.TorusGeometry(0.41, 0.025, 6, 28));
+  const kitLidGeo = trackGeo(new THREE.CircleGeometry(0.36, 24));
+  let kitSeed = 3;
+  const kitRnd = () => ((kitSeed = (kitSeed * 16807) % 2147483647) / 2147483647);
+  const kitFlowers = (parent: THREE.Object3D, x: number, y: number, z: number, n: number, spreadX: number, spreadZ = spreadX * 0.4) => {
+    for (let i = 0; i < n; i++) {
+      const fx = x + (kitRnd() - 0.5) * 2 * spreadX;
+      const fz = z + (kitRnd() - 0.5) * 2 * spreadZ;
+      const leaf = new THREE.Mesh(kitLeafGeo, flowerLeafMat);
+      leaf.position.set(fx, y + 0.03, fz);
+      const bl = new THREE.Mesh(kitBloomGeo, kitBloomMats[(kitRnd() * kitBloomMats.length) | 0]);
+      bl.position.set(fx, y + 0.08 + kitRnd() * 0.08, fz);
+      parent.add(leaf, bl);
+    }
+  };
+  const kitWindow = (parent: THREE.Object3D, x: number, y: number, z: number, ry: number, w: number, h: number, shutterHex: number | null) => {
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    g.rotation.y = ry;
+    const f = 0.1;
+    const d = 0.2;
+    const top = new THREE.Mesh(kitBox(w + 2 * f, f, d), kitDarkWood);
+    top.position.y = h / 2 + f / 2;
+    const sill = new THREE.Mesh(kitBox(w + 2 * f + 0.16, f * 1.2, d + 0.12), kitDarkWood);
+    sill.position.set(0, -h / 2 - f / 2, 0.05);
+    const l = new THREE.Mesh(kitBox(f, h, d), kitDarkWood);
+    l.position.x = -(w / 2 + f / 2);
+    const r = l.clone();
+    r.position.x = w / 2 + f / 2;
+    const mv = new THREE.Mesh(kitBox(0.045, h, 0.06), kitDarkWood);
+    mv.position.z = 0.02;
+    const mh = new THREE.Mesh(kitBox(w, 0.045, 0.06), kitDarkWood);
+    mh.position.set(0, h * 0.08, 0.02);
+    g.add(top, sill, l, r, mv, mh);
+    if (shutterHex !== null) {
+      const sm = trackMat(new THREE.MeshStandardMaterial({ color: shutterHex, roughness: 0.8, map: materials.woodPlank.map }));
+      [-1, 1].forEach((side) => {
+        const sh = new THREE.Mesh(kitBox(w / 2 + 0.04, h + 0.08, 0.05), sm);
+        sh.position.set(side * (w / 2 + f + w / 4 + 0.05), 0, 0.03);
+        sh.rotation.y = side * 0.28;
+        sh.castShadow = true;
+        const brace = new THREE.Mesh(kitBox(w / 2 - 0.06, 0.06, 0.03), kitDarkWood);
+        brace.position.set(side * (w / 2 + f + w / 4 + 0.05), h * 0.25, 0.07);
+        g.add(sh, brace);
+      });
+    }
+    g.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    parent.add(g);
+    return g;
+  };
+  const kitLantern = (parent: THREE.Object3D, x: number, y: number, z: number, withLight: boolean) => {
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    const base = new THREE.Mesh(kitBox(0.2, 0.05, 0.2), kitIron);
+    base.position.y = -0.14;
+    const glass = new THREE.Mesh(kitBox(0.15, 0.22, 0.15), kitLanternGlass);
+    const cap = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.17, 0.13, 4)), kitIron);
+    cap.position.y = 0.18;
+    cap.rotation.y = Math.PI / 4;
+    g.add(base, glass, cap);
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b2]) => {
+      const bar = new THREE.Mesh(kitBox(0.022, 0.24, 0.022), kitIron);
+      bar.position.set(a * 0.085, 0, b2 * 0.085);
+      g.add(bar);
+    });
+    if (withLight) {
+      const pl = new THREE.PointLight(0xffb560, 2.0, 7, 2);
+      g.add(pl);
+    }
+    parent.add(g);
+    return g;
+  };
+  const kitBarrel = (parent: THREE.Object3D, x: number, y: number, z: number, s = 1) => {
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    g.scale.setScalar(s);
+    g.rotation.y = kitRnd() * 6;
+    const body = new THREE.Mesh(kitBarrelGeo, kitStaveMat);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    const lid = new THREE.Mesh(kitLidGeo, materials.woodPlank);
+    lid.rotation.x = -Math.PI / 2;
+    lid.position.y = 0.99;
+    g.add(body, lid);
+    [0.18, 0.8].forEach((hy) => {
+      const hoop = new THREE.Mesh(kitHoopGeo, kitIron);
+      hoop.rotation.x = Math.PI / 2;
+      hoop.position.y = hy;
+      hoop.scale.setScalar(0.98 + 0.06 * Math.sin(Math.PI * hy));
+      g.add(hoop);
+    });
+    parent.add(g);
+    return g;
+  };
+  const kitFlowerbed = (parent: THREE.Object3D, x: number, y: number, z: number, rx: number, rz: number) => {
+    const soil = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(1, 24, 10)), kitSoilMat);
+    soil.scale.set(rx, 0.14, rz);
+    soil.position.set(x, y, z);
+    soil.receiveShadow = true;
+    parent.add(soil);
+    const n = Math.round((rx + rz) * 7);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const st = new THREE.Mesh(kitLeafGeo, materials.stone);
+      st.scale.set(1.3, 0.9, 1.3);
+      st.position.set(x + Math.cos(a) * rx, y + 0.03, z + Math.sin(a) * rz);
+      parent.add(st);
+    }
+    kitFlowers(parent, x, y + 0.08, z, Math.round(n * 2.2), rx * 0.8, rz * 0.8);
+  };
+  const kitFence = (parent: THREE.Object3D, pts: Array<[number, number]>, y: number) => {
+    const picket = kitBox(0.08, 0.62, 0.04);
+    const tip = trackGeo(new THREE.ConeGeometry(0.058, 0.1, 4));
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, az] = pts[i];
+      const [bx, bz] = pts[i + 1];
+      const len = Math.hypot(bx - ax, bz - az);
+      const n = Math.max(2, Math.round(len / 0.22));
+      const ang = Math.atan2(bx - ax, bz - az) + Math.PI / 2;
+      for (let k = 0; k <= n; k++) {
+        const px = ax + ((bx - ax) * k) / n;
+        const pz = az + ((bz - az) * k) / n;
+        const p = new THREE.Mesh(picket, kitFenceMat);
+        p.position.set(px, y + 0.31, pz);
+        p.rotation.y = ang;
+        p.castShadow = true;
+        const t = new THREE.Mesh(tip, kitFenceMat);
+        t.position.set(px, y + 0.67, pz);
+        t.rotation.y = ang + Math.PI / 4;
+        parent.add(p, t);
+      }
+      [0.2, 0.46].forEach((ry) => kitBeam(parent, new THREE.Vector3(ax, y + ry, az), new THREE.Vector3(bx, y + ry, bz), 0.05, kitFenceMat));
+    }
+  };
+  // Red cap with soft cream spots for the mushroom bakery
+  const kitCapTex = trackTex((() => {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 256;
+    const x = c.getContext('2d')!;
+    const gr = x.createLinearGradient(0, 0, 0, 256);
+    gr.addColorStop(0, '#e8573c'); gr.addColorStop(0.7, '#c93f2c'); gr.addColorStop(1, '#a8331f');
+    x.fillStyle = gr;
+    x.fillRect(0, 0, 512, 256);
+    let sd = 9;
+    const r = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 24; i++) {
+      const px = r() * 512, py = 25 + r() * 175, rad = (14 + r() * 16) * (1 - py / 256 * 0.3);
+      for (const dx of [-512, 0, 512]) {
+        const rg = x.createRadialGradient(px + dx, py, rad * 0.6, px + dx, py, rad);
+        rg.addColorStop(0, '#fbf3e4'); rg.addColorStop(1, 'rgba(251,243,228,0)');
+        x.fillStyle = rg;
+        x.beginPath(); x.ellipse(px + dx, py, rad * 1.6, rad, 0, 0, Math.PI * 2); x.fill();
+      }
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })());
+
   const buildCottage = (b: BuildingPlacement) => {
     const g = new THREE.Group();
     const id = b.id;
@@ -1199,6 +1405,33 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
       gableRoof.castShadow = true;
       gableRoof.receiveShadow = true;
       g.add(gableRoof);
+    } else if (isBakery) {
+      // Hazel's Bakery: thick red-and-white spotted mushroom cap (same rooftop height)
+      const capMat = trackMat(new THREE.MeshStandardMaterial({ map: kitCapTex, roughness: 0.7 }));
+      const cap = new THREE.Mesh(
+        trackGeo(new THREE.SphereGeometry(4.1, 72, 36, 0, Math.PI * 2, 0, Math.PI * 0.56)),
+        capMat,
+      );
+      cap.scale.set(1.06, 0.62, 0.92);
+      cap.position.y = 3.95;
+      cap.castShadow = true;
+      cap.receiveShadow = true;
+      const lip = new THREE.Mesh(
+        trackGeo(new THREE.TorusGeometry(3.95, 0.24, 14, 80)),
+        trackMat(new THREE.MeshStandardMaterial({ color: 0xc8402c, roughness: 0.7 })),
+      );
+      lip.rotation.x = Math.PI / 2;
+      lip.scale.set(1.06, 0.92, 0.8);
+      lip.position.y = 3.5;
+      lip.castShadow = true;
+      const gills = new THREE.Mesh(
+        trackGeo(new THREE.CircleGeometry(3.95, 64)),
+        trackMat(new THREE.MeshStandardMaterial({ color: 0xefe0c3, roughness: 1, side: THREE.DoubleSide })),
+      );
+      gills.rotation.x = Math.PI / 2;
+      gills.scale.set(1.06, 0.92, 1);
+      gills.position.y = 3.52;
+      g.add(cap, lip, gills);
     } else {
       // Standard warm rounded thatch / shingle roof
       const mainRoof = new THREE.Mesh(
@@ -1231,7 +1464,7 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
       g.add(roofCap);
     }
 
-    if (!isObservatory) {
+    if (!isObservatory && !isBakery) {
       const dormerBody = new THREE.Mesh(
         trackGeo(new THREE.BoxGeometry(1.5, 1.35, 1.35)),
         wallMat,
@@ -1324,14 +1557,61 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
       trackGeo(new THREE.BoxGeometry(0.82, 2.4, 0.82)),
       materials.stone,
     );
-    chimney.position.set(1.6, 5.0, -0.8);
+    chimney.position.set(1.6, isBakery ? 5.9 : 5.0, -0.8);
     chimney.castShadow = true;
     const chimneyCap = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.98, 0.22, 0.98)),
       materials.stone,
     );
-    chimneyCap.position.set(1.6, 6.22, -0.8);
+    chimneyCap.position.set(1.6, isBakery ? 7.12 : 6.22, -0.8);
     g.add(chimney, chimneyCap);
+
+    if (!isObservatory) {
+      const shutterHex = isGarden ? 0x6f9a5a : isBakery ? 0x5f8fbf : isExplorer ? 0x8a5a3a : isMillhouse ? 0xc95b4a : 0x6f9cc4;
+      const fz = 2.16;
+      const V3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+      if (!isExplorer) {
+        // half-timber framing on front and sides, kept clear of door & windows
+        kitBeam(g, V3(-2.55, 1.5, fz), V3(-0.78, 1.5, fz), 0.13, trimMat);
+        kitBeam(g, V3(0.78, 1.5, fz), V3(2.55, 1.5, fz), 0.13, trimMat);
+        [-1, 1].forEach((sd) => {
+          kitBeam(g, V3(sd * 0.78, 0.6, fz), V3(sd * 0.78, 3.4, fz), 0.14, trimMat);
+          kitBeam(g, V3(sd * 2.05, 0.62, fz), V3(sd * 2.5, 1.45, fz), 0.1, trimMat);
+          kitBeam(g, V3(sd * 0.85, 0.62, fz), V3(sd * 1.3, 1.45, fz), 0.1, trimMat);
+          const sx = sd * 2.64;
+          kitBeam(g, V3(sx, 1.5, -2.05), V3(sx, 1.5, 2.05), 0.13, trimMat);
+          kitBeam(g, V3(sx, 0.6, 0), V3(sx, 3.4, 0), 0.14, trimMat);
+          kitBeam(g, V3(sx, 1.5, -2.0), V3(sx, 3.4, -0.1), 0.1, trimMat);
+          kitBeam(g, V3(sx, 1.5, 2.0), V3(sx, 3.4, 0.1), 0.1, trimMat);
+          kitBeam(g, V3(sx, 0.6, -1.95), V3(sx, 1.45, -0.15), 0.1, trimMat);
+          kitBeam(g, V3(sx, 0.6, 1.95), V3(sx, 1.45, 0.15), 0.1, trimMat);
+          // side windows
+          kitWindow(g, sd * 2.66, 2.2, -1.0, sd * Math.PI / 2, 0.62, 0.7, shutterHex);
+          const sp = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.62, 0.7, 0.08)), windowMat);
+          sp.position.set(sd * 2.6, 2.2, -1.0);
+          sp.rotation.y = sd * Math.PI / 2;
+          g.add(sp);
+        });
+      }
+      // 3D frames, mullions & shutters around the two front windows
+      [-1.48, 1.48].forEach((wx) => kitWindow(g, wx, 2.15, 2.2, 0, 0.86, 0.86, shutterHex));
+      // stone doorstep, wall lantern with warm light, flowers in the existing boxes
+      const step = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.7, 0.16, 0.55)), materials.stone);
+      step.position.set(0, 0.5, 2.62);
+      step.castShadow = true;
+      step.receiveShadow = true;
+      g.add(step);
+      kitLantern(g, 0.95, 2.2, 2.42, true);
+      const bracket = new THREE.Mesh(kitBox(0.05, 0.05, 0.3), kitIron);
+      bracket.position.set(0.95, 2.42, 2.28);
+      g.add(bracket);
+      [-1.48, 1.48].forEach((wx) => kitFlowers(g, wx, 1.68, 2.27, 6, 0.42, 0.06));
+      // grounded clutter: barrels, flowerbeds and a little picket fence
+      kitBarrel(g, 3.4, 0, 1.45, 0.82);
+      kitBarrel(g, 3.5, 0, 0.5, 0.68);
+      kitFlowerbed(g, -3.6, 0.04, 1.2, 0.5, 0.9);
+      kitFence(g, [[-1.6, 4.0], [-3.4, 3.8], [-4.3, 2.4]], 0);
+    }
 
     // Freestanding timber yard signpost placed clear of awnings, porch roofs, and doorway mat
     const addHangingShopSign = (
@@ -1787,6 +2067,49 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
     seedSign.castShadow = true;
     g.add(seedSign);
 
+    // Storybook dressing: plank front, scalloped awning edge, produce crates & baskets
+    {
+      const front = new THREE.Mesh(kitBox(3.25, 0.95, 0.06), materials.woodPlank);
+      front.position.set(0, 0.5, 0.68);
+      front.castShadow = true;
+      const topBoard = new THREE.Mesh(kitBox(3.45, 0.09, 1.45), kitDarkWood);
+      topBoard.position.set(0, 1.02, 0);
+      g.add(front, topBoard);
+      for (let i = 0; i < 14; i++) {
+        const sc = new THREE.Mesh(
+          trackGeo(new THREE.CircleGeometry(0.115, 14, Math.PI, Math.PI)),
+          trackMat(new THREE.MeshStandardMaterial({ color: i % 2 ? 0xfdf6ec : 0xd9452f, roughness: 0.9, side: THREE.DoubleSide })),
+        );
+        sc.position.set(-1.5 + i * 0.23, 2.38, 1.0);
+        g.add(sc);
+      }
+      const produce = [
+        { geo: trackGeo(new THREE.SphereGeometry(0.075, 14, 10)), mat: trackMat(new THREE.MeshPhysicalMaterial({ color: 0xd63a2a, roughness: 0.35, clearcoat: 0.6 })) },
+        { geo: trackGeo(organicBlob(0.13, 3, 0.1, 5.5)), mat: trackMat(new THREE.MeshStandardMaterial({ color: 0x9ccf6a, roughness: 0.7 })) },
+      ];
+      const crateMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xb48552, roughness: 0.85, map: materials.woodPlank.map }));
+      [[-1.1, 1.45, 0], [1.2, 1.35, 1]].forEach(([cx, cz, kind]) => {
+        const cr = new THREE.Mesh(kitBox(0.6, 0.42, 0.6), crateMat);
+        cr.position.set(cx, 0.21, cz);
+        cr.castShadow = true;
+        g.add(cr);
+        for (let k = 0; k < 9; k++) {
+          const p = produce[kind];
+          const m = new THREE.Mesh(p.geo, p.mat);
+          m.position.set(cx + ((k % 3) - 1) * 0.17, 0.46 + (kind ? 0.02 : 0), cz + (((k / 3) | 0) - 1) * 0.17);
+          g.add(m);
+        }
+      });
+      const pumpkinMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xec8a2a, roughness: 0.6 }));
+      [[-1.9, 1.0, 0.26], [-1.75, 1.6, 0.2]].forEach(([px, pz, ps]) => {
+        const pk = new THREE.Mesh(trackGeo(organicBlob(1, 3, 0.06, 1.7)), pumpkinMat);
+        pk.scale.set(ps, ps * 0.72, ps);
+        pk.position.set(px, ps * 0.7, pz);
+        pk.castShadow = true;
+        g.add(pk);
+      });
+      kitLantern(g, 1.55, 2.0, 0.75, true);
+    }
     const y = getTerrainHeight(b.x, b.z);
     g.position.set(b.x, y, b.z);
     g.rotation.y = b.rotation;
@@ -1828,6 +2151,39 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
     roof.castShadow = true;
     g.add(roof);
 
+    // Storybook dressing: stacked stone blocks, rim, crank, rope & bucket, lantern
+    {
+      const blk = trackGeo(new THREE.BoxGeometry(0.46, 0.28, 0.3));
+      for (let c = 0; c < 3; c++) {
+        for (let i = 0; i < 16; i++) {
+          const a = ((i + (c % 2) * 0.5) / 16) * Math.PI * 2;
+          const st = new THREE.Mesh(blk, materials.stone);
+          st.position.set(Math.cos(a) * 1.24, 0.16 + c * 0.29, Math.sin(a) * 1.24);
+          st.rotation.y = -a + Math.PI / 2;
+          st.castShadow = true;
+          st.receiveShadow = true;
+          g.add(st);
+        }
+      }
+      const rim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.22, 0.13, 10, 40)), materials.stone);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 0.98;
+      rim.castShadow = true;
+      const axle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.07, 0.07, 2.5, 12)), materials.woodTimber);
+      axle.rotation.z = Math.PI / 2;
+      axle.position.y = 2.2;
+      const handle = new THREE.Mesh(kitBox(0.06, 0.32, 0.06), materials.woodTimber);
+      handle.position.set(1.3, 2.05, 0.1);
+      const rope = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.01, 0.01, 0.9, 5)), trackMat(new THREE.MeshStandardMaterial({ color: 0xc8b088, roughness: 1 })));
+      rope.position.y = 1.72;
+      const bucket = new THREE.Mesh(
+        trackGeo(new THREE.LatheGeometry([0.15, 0.18, 0.2, 0.21].map((r, i) => new THREE.Vector2(r, i * 0.09)), 18)),
+        trackMat(new THREE.MeshStandardMaterial({ map: kitStaveTex, roughness: 0.85, side: THREE.DoubleSide })),
+      );
+      bucket.position.y = 1.08;
+      g.add(rim, axle, handle, rope, bucket);
+      kitLantern(g, -1.0, 2.0, 0.25, true);
+    }
     const y = getTerrainHeight(b.x, b.z);
     g.position.set(b.x, y, b.z);
     group.add(g);
