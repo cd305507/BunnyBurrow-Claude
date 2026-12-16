@@ -172,3 +172,19 @@ export function CollectibleIcon({
       return <CloverIcon className={className} />;
   }
 }
+
+// Tiny bunny head for the Lost Bunnies counter: solid silhouette reads at 12-14px
+export function BunnyHeadIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+      <ellipse cx="8.2" cy="6.6" rx="2.6" ry="5.6" transform="rotate(-12 8.2 6.6)" fill="#ec4880" />
+      <ellipse cx="15.8" cy="6.6" rx="2.6" ry="5.6" transform="rotate(12 15.8 6.6)" fill="#ec4880" />
+      <ellipse cx="8.4" cy="6.9" rx="1.1" ry="3.6" transform="rotate(-12 8.4 6.9)" fill="#ffc2d6" />
+      <ellipse cx="15.6" cy="6.9" rx="1.1" ry="3.6" transform="rotate(12 15.6 6.9)" fill="#ffc2d6" />
+      <ellipse cx="12" cy="15.6" rx="7.4" ry="6.6" fill="#ec4880" />
+      <circle cx="9.2" cy="14.8" r="1.25" fill="#ffffff" />
+      <circle cx="14.8" cy="14.8" r="1.25" fill="#ffffff" />
+      <ellipse cx="12" cy="17.6" rx="1.2" ry="0.85" fill="#ffd0de" />
+    </svg>
+  );
+}

@@ -592,12 +592,94 @@ export function createBunnyRig(
   headGroup.add(hatFlowerCrown);
 
   const hatBandana = new THREE.Group();
-  const bandRing = new THREE.Mesh(new THREE.TorusGeometry(0.295, 0.042, 10, 26), bandanaMat);
-  bandRing.rotation.x = Math.PI / 2 + 0.16;
-  bandRing.position.set(0, 0.18, 0.01);
-  const bandKnot = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), bandanaMat);
-  bandKnot.position.set(-0.23, 0.17, -0.18);
-  hatBandana.add(bandRing, bandKnot);
+  // Cute polka-dot kerchief cap: soft cloth over the crown, rolled hem above the eyes,
+  // big knot at the back with two flowing tails (ears poke through the cloth)
+  const kerchiefTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 128;
+    const x = c.getContext('2d')!;
+    x.fillStyle = '#ffffff';
+    x.fillRect(0, 0, 256, 128);
+    x.fillStyle = '#fdf6ec';
+    for (let row = 0; row < 6; row++) {
+      for (let col = 0; col < 12; col++) {
+        x.beginPath();
+        x.arc(col * 22 + (row % 2) * 11 + 6, row * 22 + 10, 4.2, 0, Math.PI * 2);
+        x.fill();
+      }
+    }
+    // dots read as white because the cloth colour multiplies the white base
+    x.globalCompositeOperation = 'source-over';
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(2, 1);
+    return t;
+  })();
+  const kerchiefDots = (() => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 128;
+    const x = c.getContext('2d')!;
+    x.fillStyle = '#000000';
+    x.fillRect(0, 0, 256, 128);
+    x.fillStyle = '#ffffff';
+    for (let row = 0; row < 6; row++) {
+      for (let col = 0; col < 12; col++) {
+        x.beginPath();
+        x.arc(col * 22 + (row % 2) * 11 + 6, row * 22 + 10, 4.4, 0, Math.PI * 2);
+        x.fill();
+      }
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(2, 1);
+    return t;
+  })();
+  bandanaMat.map = kerchiefTex;
+  bandanaMat.roughness = 0.92;
+  bandanaMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uDots = { value: kerchiefDots };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uDots;')
+      .replace(
+        '#include <map_fragment>',
+        '#include <map_fragment>\n#ifdef USE_MAP\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.98, 0.96, 0.92), texture2D(uDots, vMapUv).r * 0.9);\n#endif',
+      );
+  };
+  const capDome = new THREE.Mesh(
+    new THREE.SphereGeometry(0.345, 40, 20, 0, Math.PI * 2, 0, Math.PI * 0.4),
+    bandanaMat,
+  );
+  capDome.scale.set(1.1, 0.98, 1.07);
+  capDome.rotation.x = -0.32;
+  capDome.position.set(0, 0.01, -0.01);
+  capDome.castShadow = true;
+  const hemR = 0.345 * Math.sin(Math.PI * 0.4);
+  const hemY = 0.345 * Math.cos(Math.PI * 0.4);
+  const capHem = new THREE.Mesh(new THREE.TorusGeometry(hemR, 0.032, 10, 44), bandanaMat);
+  capHem.rotation.x = Math.PI / 2;
+  capHem.position.y = hemY * 0.98;
+  capHem.scale.set(1.1, 1.07, 1);
+  const hemPivot = new THREE.Group();
+  hemPivot.rotation.x = -0.32;
+  hemPivot.position.set(0, 0.01, -0.01);
+  hemPivot.add(capHem);
+  const bandRing = capDome; // kept name for the rest of the rig
+  const bandKnot = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 12), bandanaMat);
+  bandKnot.scale.set(1.25, 0.9, 0.85);
+  bandKnot.position.set(0, 0.02, -0.355);
+  const tailGeo = new THREE.CapsuleGeometry(0.05, 0.2, 6, 12);
+  tailGeo.scale(1.25, 1, 0.42);
+  [-1, 1].forEach((side) => {
+    const tail = new THREE.Mesh(tailGeo, bandanaMat);
+    tail.position.set(side * 0.085, -0.1, -0.37);
+    tail.rotation.set(0.35, 0, side * 0.55);
+    tail.castShadow = true;
+    hatBandana.add(tail);
+  });
+  hatBandana.add(bandRing, hemPivot, bandKnot);
   headGroup.add(hatBandana);
 
   const hatAcornCap = new THREE.Group();

@@ -208,6 +208,10 @@ export function mountBunnyburrowEngine(
   callbacks: EngineCallbacks,
 ): BunnyburrowEngine {
   const isSoftwareGl = detectSoftwareWebGL();
+  // Phones & tablets: lighter render settings so movement stays smooth
+  const isLowPower =
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 600);
   let saveState: SaveData = normalizeSaveData(structuredClone(initialSave));
   bunnyAudio.updateSettings(saveState.settings);
 
@@ -221,7 +225,7 @@ export function mountBunnyburrowEngine(
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.04;
-  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isLowPower ? 1.5 : 2));
   renderer.setSize(
     container.clientWidth || window.innerWidth,
     container.clientHeight || window.innerHeight,
@@ -259,8 +263,8 @@ export function mountBunnyburrowEngine(
   const sunLight = new THREE.DirectionalLight(0xfff1d6, 2.35);
   sunLight.position.set(35, 52, 28);
   sunLight.castShadow = !isSoftwareGl;
-  sunLight.shadow.mapSize.width = 2048;
-  sunLight.shadow.mapSize.height = 2048;
+  sunLight.shadow.mapSize.width = isLowPower ? 1024 : 2048;
+  sunLight.shadow.mapSize.height = isLowPower ? 1024 : 2048;
   sunLight.shadow.radius = 3;
   sunLight.shadow.camera.near = 5;
   sunLight.shadow.camera.far = 140;
@@ -309,7 +313,7 @@ export function mountBunnyburrowEngine(
   // ---------------------------------------------------------------------------
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const materials = createProceduralMaterials(maxAniso, isSoftwareGl);
-  const worldEnv = buildWorldEnvironment(materials);
+  const worldEnv = buildWorldEnvironment(materials, { lowPower: isLowPower });
   worldEnv.setCompletedQuests(saveState.completedQuests);
   worldEnv.setGrassSway(saveState.settings.swayingGrassEnabled !== false);
   scene.add(worldEnv.group);
@@ -2795,7 +2799,7 @@ export function mountBunnyburrowEngine(
       dragMovedDist += Math.hypot(dx, dy);
       lastPointerX = e.clientX;
       lastPointerY = e.clientY;
-      targetCameraYaw -= dx * sens * 1.25;
+      targetCameraYaw -= dx * sens * 1.0;
       cameraPitch = THREE.MathUtils.clamp(cameraPitch + dy * sens * 1.25 * ySign, 0.06, 1.05);
       manualLookCooldown = 0.55;
       if (dragMovedDist >= 6) {
@@ -2900,7 +2904,7 @@ export function mountBunnyburrowEngine(
       for (let i = 0; i < e.changedTouches.length; i++) {
         const t = e.changedTouches[i];
         if (t.identifier === lookTouchId) {
-          const sens = 0.0031 * saveState.settings.mouseSensitivity;
+          const sens = 0.0021 * saveState.settings.mouseSensitivity;
           const ySign = saveState.settings.invertY ? -1 : 1;
           const dx = t.clientX - lastPointerX;
           const dy = t.clientY - lastPointerY;
@@ -3468,8 +3472,9 @@ export function mountBunnyburrowEngine(
           chaseStrength = THREE.MathUtils.damp(chaseStrength, 1, 7.2, dt);
           const behindYaw = playerYaw + Math.PI;
           const diff = normalizeAngle(behindYaw - targetCameraYaw);
-          const maxAngVel = isBackOnly ? 1.45 : isTurboZoomie ? 4.2 : isSprinting ? 3.25 : 2.75;
-          desiredChaseVel = THREE.MathUtils.clamp(diff * 3.4, -maxAngVel, maxAngVel) * chaseStrength;
+          // Gentle camera follow so left/right turns feel smooth, not whippy
+          const maxAngVel = isBackOnly ? 1.1 : isTurboZoomie ? 3.0 : isSprinting ? 2.3 : 1.85;
+          desiredChaseVel = THREE.MathUtils.clamp(diff * 2.3, -maxAngVel, maxAngVel) * chaseStrength;
         } else {
           chaseStrength = THREE.MathUtils.damp(chaseStrength, 0, 7, dt);
         }
@@ -3477,9 +3482,9 @@ export function mountBunnyburrowEngine(
         chaseStrength = THREE.MathUtils.damp(chaseStrength, 0, 7, dt);
         backWalkTimer = 0;
       }
-      autoCamVel = THREE.MathUtils.damp(autoCamVel, desiredChaseVel, 8.5, dt);
+      autoCamVel = THREE.MathUtils.damp(autoCamVel, desiredChaseVel, 5.5, dt);
       targetCameraYaw += autoCamVel * dt;
-      cameraYaw = dampAngle(cameraYaw, targetCameraYaw, 11.5, dt);
+      cameraYaw = dampAngle(cameraYaw, targetCameraYaw, 8.5, dt);
 
       _forward.set(-Math.sin(cameraYaw), 0, -Math.cos(cameraYaw));
       _right.set(Math.cos(cameraYaw), 0, -Math.sin(cameraYaw));
@@ -3507,7 +3512,7 @@ export function mountBunnyburrowEngine(
         playerPos.z += _moveDir.z * targetSpeed * dt;
 
         const targetYaw = Math.atan2(_moveDir.x, _moveDir.z);
-        playerYaw = dampAngle(playerYaw, targetYaw, isTurboZoomie ? 14 : 9.5, dt);
+        playerYaw = dampAngle(playerYaw, targetYaw, isTurboZoomie ? 11 : 7.5, dt);
 
         if (isGrounded) {
           hopSoundCooldown -= dt;

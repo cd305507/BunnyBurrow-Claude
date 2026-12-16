@@ -125,7 +125,11 @@ function mergeCleanGeos(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return merged;
 }
 
-export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEnvironment {
+export function buildWorldEnvironment(
+  materials: ProceduralMaterialSet,
+  opts: { lowPower?: boolean } = {},
+): WorldEnvironment {
+  const lowPower = !!opts.lowPower;
   const group = new THREE.Group();
   const disposableGeos: THREE.BufferGeometry[] = [];
   const disposableMats: THREE.Material[] = [];
@@ -998,6 +1002,7 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
   const kitDarkWood = trackMat(new THREE.MeshStandardMaterial({ color: 0x5e4030, roughness: 0.86, map: materials.woodTimber.map }));
   const kitIron = trackMat(new THREE.MeshStandardMaterial({ color: 0x3e3833, roughness: 0.55, metalness: 0.6 }));
   const kitLanternGlass = trackMat(new THREE.MeshStandardMaterial({ color: 0xffe2a6, emissive: 0xffb24a, emissiveIntensity: 1.6, roughness: 0.3 }));
+  const kitHaloMat = trackMat(new THREE.SpriteMaterial({ map: materials.particleSprite, color: 0xffc070, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
   const kitStaveTex = trackTex((() => {
     const c = document.createElement('canvas');
     c.width = 256; c.height = 128;
@@ -1092,8 +1097,10 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
       g.add(bar);
     });
     if (withLight) {
-      const pl = new THREE.PointLight(0xffb560, 2.0, 7, 2);
-      g.add(pl);
+      // A soft glow halo reads like light without the per-pixel cost of a real lamp
+      const halo = new THREE.Sprite(kitHaloMat);
+      halo.scale.set(1.1, 1.1, 1);
+      g.add(halo);
     }
     parent.add(g);
     return g;
@@ -4345,31 +4352,72 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
   const treeTrunkMat = trackMat(materials.woodBark.clone());
   applySightlineFade(treeTrunkMat);
 
+  // Per-vertex light & shade baked into tree parts: darker undersides, sunlit tops
+  const shadeByHeight = (geo: THREE.BufferGeometry, y0: number, y1: number, lo: number, hi: number, tint = 1) => {
+    const p = geo.attributes.position as THREE.BufferAttribute;
+    const col = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const t = THREE.MathUtils.clamp((p.getY(i) - y0) / (y1 - y0), 0, 1);
+      const f = THREE.MathUtils.lerp(lo, hi, t * t * (3 - 2 * t)) * tint;
+      col[i * 3] = f * (0.97 + t * 0.06);
+      col[i * 3 + 1] = f;
+      col[i * 3 + 2] = f * (0.92 - t * 0.04);
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return geo;
+  };
+  const leafBump = trackTex(materials.terrainBumpMap.clone());
+  leafBump.repeat.set(3, 3);
+  leafBump.needsUpdate = true;
+
   const oakTrees = WORLD_LAYOUT.trees.filter((t) => t.kind !== 'pine');
   if (oakTrees.length > 0) {
-    const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.3, 0.5, 2.8, 12));
-    trunkGeo.translate(0, 1.4, 0);
-    const crownMainGeo = trackGeo(organicBlob(1.98, 4, 0.09, 1.3));
-    crownMainGeo.translate(0, 3.65, 0);
-    const crownSideGeo = trackGeo(organicBlob(1.32, 4, 0.1, 2.7));
-    crownSideGeo.translate(0.95, 3.1, 0.58);
-    const crownTopGeo = trackGeo(organicBlob(1.25, 4, 0.1, 4.1));
-    crownTopGeo.translate(-0.75, 4.15, -0.45);
+    const trunkParts: THREE.BufferGeometry[] = [];
+    const trunkProfile: THREE.Vector2[] = [];
+    for (let k = 0; k <= 12; k++) {
+      const t = k / 12;
+      trunkProfile.push(new THREE.Vector2(0.3 + 0.2 * (1 - t) + 0.32 * Math.pow(1 - t, 6), t * 3.1));
+    }
+    trunkParts.push(new THREE.LatheGeometry(trunkProfile, 14));
+    [[0.9, 2.3, 0.2, 0.75], [-0.75, 2.55, -0.3, 0.65]].forEach(([bx, by, bz, len]) => {
+      const br = new THREE.CylinderGeometry(0.07, 0.14, len * 1.6, 8);
+      br.translate(0, len * 0.8, 0);
+      br.rotateZ(-Math.sign(bx) * 0.95);
+      br.rotateY(bz);
+      br.translate(0, by, 0);
+      trunkParts.push(br);
+    });
+    const trunkGeo = trackGeo(mergeGeometries(trunkParts)!);
+
+    // ~10 overlapping leaf clusters: big core, a ring of side puffs, sunlit top tufts
+    const crownParts: THREE.BufferGeometry[] = [];
+    const puff = (r: number, x: number, y: number, z: number, seed: number, tint: number) => {
+      const g = organicBlob(r, 4, 0.1, seed);
+      g.translate(x, y, z);
+      shadeByHeight(g, y - r, y + r, 0.7, 1.16, tint);
+      crownParts.push(g);
+    };
+    puff(1.9, 0, 3.75, 0, 1.3, 1.0);
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2 + 0.3;
+      const rr = 1.35 + (k % 2) * 0.25;
+      puff(1.0 + (k % 3) * 0.18, Math.cos(a) * rr, 3.2 + (k % 3) * 0.35, Math.sin(a) * rr, 2 + k * 1.7, 0.94 + (k % 2) * 0.08);
+    }
+    puff(1.15, 0.5, 4.95, 0.3, 9.1, 1.08);
+    puff(0.95, -0.65, 4.75, -0.45, 10.3, 1.1);
+    puff(0.7, 0.1, 5.55, -0.1, 11.7, 1.14);
+    const crownMainGeo = trackGeo(mergeGeometries(crownParts)!);
 
     const oakCrownMat = trackMat(
-      new THREE.MeshStandardMaterial({ roughness: 0.84, metalness: 0 }),
+      new THREE.MeshStandardMaterial({ roughness: 0.84, metalness: 0, vertexColors: true, bumpMap: leafBump, bumpScale: 1.6 }),
     );
     applySightlineFade(oakCrownMat);
 
     const trunks = new THREE.InstancedMesh(trunkGeo, treeTrunkMat, oakTrees.length);
     const crownsMain = new THREE.InstancedMesh(crownMainGeo, oakCrownMat, oakTrees.length);
-    const crownsSide = new THREE.InstancedMesh(crownSideGeo, oakCrownMat, oakTrees.length);
-    const crownsTop = new THREE.InstancedMesh(crownTopGeo, oakCrownMat, oakTrees.length);
     trunks.castShadow = true;
     crownsMain.castShadow = true;
     crownsMain.receiveShadow = true;
-    crownsSide.castShadow = true;
-    crownsTop.castShadow = true;
 
     oakTrees.forEach((t, idx) => {
       const y = getTerrainHeight(t.x, t.z);
@@ -4379,8 +4427,6 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
       dummy.updateMatrix();
       trunks.setMatrixAt(idx, dummy.matrix);
       crownsMain.setMatrixAt(idx, dummy.matrix);
-      crownsSide.setMatrixAt(idx, dummy.matrix);
-      crownsTop.setMatrixAt(idx, dummy.matrix);
 
       if (t.kind === 'blossom') {
         cTmp.setHex(0xf8adbf).offsetHSL(0, 0, (t.tint - 0.5) * 0.08);
@@ -4388,34 +4434,40 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
         cTmp.setHex(0x4ea347).offsetHSL((t.tint - 0.5) * 0.06, 0, (t.tint - 0.5) * 0.08);
       }
       crownsMain.setColorAt(idx, cTmp);
-      crownsSide.setColorAt(idx, cTmp.clone().offsetHSL(0, 0, 0.04));
-      crownsTop.setColorAt(idx, cTmp.clone().offsetHSL(0.01, 0.03, 0.07));
     });
     trunks.instanceMatrix.needsUpdate = true;
     crownsMain.instanceMatrix.needsUpdate = true;
-    crownsSide.instanceMatrix.needsUpdate = true;
-    crownsTop.instanceMatrix.needsUpdate = true;
     if (crownsMain.instanceColor) crownsMain.instanceColor.needsUpdate = true;
-    if (crownsSide.instanceColor) crownsSide.instanceColor.needsUpdate = true;
-    if (crownsTop.instanceColor) crownsTop.instanceColor.needsUpdate = true;
     trunks.computeBoundingSphere();
     crownsMain.computeBoundingSphere();
-    crownsSide.computeBoundingSphere();
-    crownsTop.computeBoundingSphere();
-    group.add(trunks, crownsMain, crownsSide, crownsTop);
+    group.add(trunks, crownsMain);
   }
 
   const pineTrees = WORLD_LAYOUT.trees.filter((t) => t.kind === 'pine');
   if (pineTrees.length > 0) {
     const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.28, 0.48, 2.8, 12));
     trunkGeo.translate(0, 1.4, 0);
-    const cone1Geo = trackGeo(new THREE.ConeGeometry(2.15, 3.3, 16));
-    cone1Geo.translate(0, 3.3, 0);
-    const cone2Geo = trackGeo(new THREE.ConeGeometry(1.58, 2.75, 16));
-    cone2Geo.translate(0, 4.9, 0);
+    const tierGeo = (r: number, h: number, y: number, seed: number) => {
+      const g = new THREE.ConeGeometry(r, h, 28, 5, true);
+      const p = g.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), yy = p.getY(i), z = p.getZ(i);
+        const ang = Math.atan2(z, x);
+        const rim = THREE.MathUtils.clamp((h / 2 - yy) / h, 0, 1);
+        const k = 1 + 0.07 * Math.sin(ang * 9 + seed) * rim;
+        p.setXYZ(i, x * k, yy - rim * rim * 0.28 * (1 + 0.4 * Math.sin(ang * 5 + seed)), z * k);
+      }
+      g.computeVertexNormals();
+      g.translate(0, y, 0);
+      return g;
+    };
+    const tiers = [tierGeo(2.25, 2.6, 2.9, 1), tierGeo(1.8, 2.3, 4.0, 2), tierGeo(1.35, 2.0, 5.0, 3), tierGeo(0.85, 1.6, 5.95, 4)];
+    tiers.forEach((g) => shadeByHeight(g, 1.6, 6.8, 0.72, 1.2));
+    const cone1Geo = trackGeo(mergeGeometries(tiers.slice(0, 2))!);
+    const cone2Geo = trackGeo(mergeGeometries(tiers.slice(2))!);
 
     const pineCrownMat = trackMat(
-      new THREE.MeshStandardMaterial({ roughness: 0.86, metalness: 0 }),
+      new THREE.MeshStandardMaterial({ roughness: 0.86, metalness: 0, vertexColors: true, side: THREE.DoubleSide, bumpMap: leafBump, bumpScale: 1.2 }),
     );
     applySightlineFade(pineCrownMat);
 
@@ -4633,17 +4685,15 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
   grassInst.receiveShadow = true;
   group.add(grassInst);
 
-  // Lush near-field grass carpet that regrows around the bunny as it moves.
-  // Tuft positions are hashed to a fixed world grid, so the meadow never shimmers.
-  const nearGrassMax = 18000;
-  const nearGrassRadius = 30;
-  const nearCell = 0.46;
-  const nearGrass = new THREE.InstancedMesh(grassBladeGeo, grassBladeMat, nearGrassMax);
-  nearGrass.frustumCulled = false;
-  nearGrass.receiveShadow = true;
-  nearGrass.count = 0;
-  group.add(nearGrass);
-  const nearCenter = new THREE.Vector2(1e9, 1e9);
+  // Lush near-field grass carpet around the bunny, grown in small 8 m patches.
+  // A couple of patches are built per frame (no hitches), far ones are recycled,
+  // and each patch is frustum-culled so only what the camera sees is drawn.
+  const nearGrassRadius = lowPower ? 24 : 32;
+  const nearCell = lowPower ? 0.58 : 0.46;
+  const CHUNK = 8;
+  const perChunkMax = Math.ceil((CHUNK / nearCell) ** 2) + 4;
+  const nearGrassGroup = new THREE.Group();
+  group.add(nearGrassGroup);
   const nearDummy = new THREE.Object3D();
   const nearCol = new THREE.Color();
   const cellHash = (ix: number, iz: number, k: number) => {
@@ -4657,47 +4707,81 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
     ridge: 0x66a882,
     village: 0x72bc58,
   };
-  const rebuildNearGrass = (px: number, pz: number) => {
-    nearCenter.set(px, pz);
-    if (Math.abs(px) > WORLD_MESH_SIZE / 2 - 2 || Math.abs(pz) > WORLD_MESH_SIZE / 2 - 2) {
-      nearGrass.count = 0;
-      return;
-    }
+  const liveChunks = new Map<string, THREE.InstancedMesh>();
+  const chunkPool: THREE.InstancedMesh[] = [];
+  const fillChunk = (mesh: THREE.InstancedMesh, cx: number, cz: number) => {
     let n = 0;
-    const r2 = nearGrassRadius * nearGrassRadius;
-    const i0 = Math.floor((px - nearGrassRadius) / nearCell);
-    const i1 = Math.floor((px + nearGrassRadius) / nearCell);
-    const k0 = Math.floor((pz - nearGrassRadius) / nearCell);
-    const k1 = Math.floor((pz + nearGrassRadius) / nearCell);
-    for (let ix = i0; ix <= i1 && n < nearGrassMax; ix++) {
-      for (let iz = k0; iz <= k1 && n < nearGrassMax; iz++) {
+    const x0 = cx * CHUNK;
+    const z0 = cz * CHUNK;
+    const i0 = Math.floor(x0 / nearCell);
+    const i1 = Math.floor((x0 + CHUNK) / nearCell) - 1;
+    const k0 = Math.floor(z0 / nearCell);
+    const k1 = Math.floor((z0 + CHUNK) / nearCell) - 1;
+    for (let ix = i0; ix <= i1; ix++) {
+      for (let iz = k0; iz <= k1; iz++) {
+        if (n >= perChunkMax) break;
         const gx = (ix + cellHash(ix, iz, 1)) * nearCell;
         const gz = (iz + cellHash(ix, iz, 2)) * nearCell;
-        const dx = gx - px;
-        const dz = gz - pz;
-        const d2 = dx * dx + dz * dz;
-        if (d2 > r2) continue;
-        // thin out gently toward the edge of the ring so it fades into the far grass
-        if (d2 > r2 * 0.55 && cellHash(ix, iz, 3) > 1 - (r2 - d2) / (r2 * 0.45)) continue;
         if (getPathFactor(gx, gz) > 0.2 || getStreamDepth(gx, gz) > 0.04) continue;
         const nearBank = getStreamDepth(gx + 1.4, gz) > 0 || getStreamDepth(gx - 1.4, gz) > 0;
-        const s = (0.4 + cellHash(ix, iz, 4) * 0.42) * (nearBank ? 1.4 : 1);
+        const sc = (0.4 + cellHash(ix, iz, 4) * 0.42) * (nearBank ? 1.4 : 1);
         nearDummy.position.set(gx, getTerrainHeight(gx, gz) - 0.02, gz);
         nearDummy.rotation.set((cellHash(ix, iz, 5) - 0.5) * 0.2, cellHash(ix, iz, 6) * 6.283, 0);
-        nearDummy.scale.set(s, s * (0.8 + cellHash(ix, iz, 7) * 0.45), s);
+        nearDummy.scale.set(sc, sc * (0.8 + cellHash(ix, iz, 7) * 0.45), sc);
         nearDummy.updateMatrix();
-        nearGrass.setMatrixAt(n, nearDummy.matrix);
+        mesh.setMatrixAt(n, nearDummy.matrix);
         nearCol.setHex(regionGrassHex[getRegionAt(gx, gz).id] ?? 0x72bc58);
         nearCol.offsetHSL((cellHash(ix, iz, 8) - 0.5) * 0.03, 0, (cellHash(ix, iz, 9) - 0.5) * 0.1);
-        nearGrass.setColorAt(n, nearCol);
+        mesh.setColorAt(n, nearCol);
         n++;
       }
     }
-    nearGrass.count = n;
-    nearGrass.instanceMatrix.needsUpdate = true;
-    if (nearGrass.instanceColor) nearGrass.instanceColor.needsUpdate = true;
+    mesh.count = n;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    mesh.visible = true;
   };
-
+  const updateNearGrass = (px: number, pz: number) => {
+    const outside = Math.abs(px) > WORLD_MESH_SIZE / 2 - 2 || Math.abs(pz) > WORLD_MESH_SIZE / 2 - 2;
+    nearGrassGroup.visible = !outside;
+    if (outside) return;
+    const reach = nearGrassRadius + CHUNK * 0.71;
+    // recycle patches that drifted out of range
+    liveChunks.forEach((mesh, key) => {
+      const [cx, cz] = key.split(',').map(Number);
+      if (Math.hypot((cx + 0.5) * CHUNK - px, (cz + 0.5) * CHUNK - pz) > reach + CHUNK) {
+        mesh.visible = false;
+        chunkPool.push(mesh);
+        liveChunks.delete(key);
+      }
+    });
+    // build the closest missing patches, two per frame
+    const need: Array<[number, number, number]> = [];
+    const c0x = Math.floor((px - reach) / CHUNK);
+    const c1x = Math.floor((px + reach) / CHUNK);
+    const c0z = Math.floor((pz - reach) / CHUNK);
+    const c1z = Math.floor((pz + reach) / CHUNK);
+    for (let cx = c0x; cx <= c1x; cx++) {
+      for (let cz = c0z; cz <= c1z; cz++) {
+        const d = Math.hypot((cx + 0.5) * CHUNK - px, (cz + 0.5) * CHUNK - pz);
+        if (d <= reach && !liveChunks.has(`${cx},${cz}`)) need.push([d, cx, cz]);
+      }
+    }
+    if (!need.length) return;
+    need.sort((p, q) => p[0] - q[0]);
+    for (let i = 0; i < Math.min(2, need.length); i++) {
+      const [, cx, cz] = need[i];
+      let mesh = chunkPool.pop();
+      if (!mesh) {
+        mesh = new THREE.InstancedMesh(grassBladeGeo, grassBladeMat, perChunkMax);
+        mesh.receiveShadow = true;
+        nearGrassGroup.add(mesh);
+      }
+      fillChunk(mesh, cx, cz);
+      liveChunks.set(`${cx},${cz}`, mesh);
+    }
+  };
   const petalParts: THREE.BufferGeometry[] = [];
   for (let p = 0; p < 6; p++) {
     const a = (p / 6) * Math.PI * 2;
@@ -5064,9 +5148,7 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
     uCamPos.value.copy(camPos);
     uPlayerPos.value.copy(playerPos);
     uTime.value = time;
-    if (Math.hypot(playerPos.x - nearCenter.x, playerPos.z - nearCenter.y) > 5) {
-      rebuildNearGrass(playerPos.x, playerPos.z);
-    }
+    updateNearGrass(playerPos.x, playerPos.z);
   };
 
   const update: WorldEnvironment['update'] = (time, dt, playerSpeed = 0, onBushRustle) => {

@@ -16,6 +16,7 @@ import { useRef } from 'react';
 import { HudSnapshot } from '../game/types';
 import {
   BerryIcon,
+  BunnyHeadIcon,
   CarrotIcon,
   CloverIcon,
   GoldenCarrotIcon,
@@ -113,7 +114,7 @@ export function TopHud({
                 aria-label={`Open Lost Bunnies Journal: ${rescuedCount} of 24 rescued`}
                 className="-my-1 -mr-1 flex shrink-0 items-center gap-0.5 rounded-full bg-[#fff0f5] px-1.5 py-0.5 sm:hidden"
               >
-                <Heart className="h-3 w-3 fill-[#ec4880] text-[#ec4880]" />
+                <BunnyHeadIcon className="h-3.5 w-3.5" />
                 <span className="font-mono text-[10px] font-extrabold text-[#d6336c] tabular-nums">
                   {rescuedCount}/24
                 </span>
@@ -131,7 +132,7 @@ export function TopHud({
           className="hidden items-center justify-between gap-1.5 rounded-2xl border-2 border-[#f5a7c0] bg-[#fff7fa]/96 px-2.5 py-1 text-left shadow-md transition-colors hover:bg-[#ffedf3] sm:flex"
         >
           <div className="flex min-w-0 items-center gap-1.5">
-            <Heart className="h-3.5 w-3.5 shrink-0 fill-[#ec4880] text-[#ec4880]" />
+            <BunnyHeadIcon className="h-4 w-4 shrink-0" />
             <span className="truncate text-[10px] font-extrabold text-[#1d3526] sm:text-[11px]">
               {rescuedCount >= 24 ? 'Burrow Guardian' : 'Lost Bunnies'}
             </span>

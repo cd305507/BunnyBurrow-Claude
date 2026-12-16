@@ -338,6 +338,8 @@ export function BunnyBrigadeModal({
   // Mutable zero-GC simulation refs
   const herdURef = useRef(0);
   const targetURef = useRef(0);
+  const herdVelRef = useRef(0); // smooth-follow velocity for fluid steering
+  const kbVelRef = useRef(0); // eased keyboard steering speed
   const keysRef = useRef<Set<string>>(new Set());
   const pointerActiveRef = useRef(false);
   const membersRef = useRef<BrigadeBunnyMember[]>([...initialHerd]);
@@ -533,6 +535,8 @@ export function BunnyBrigadeModal({
     setPausedSnapshot(null);
     herdURef.current = 0;
     targetURef.current = 0;
+    herdVelRef.current = 0;
+    kbVelRef.current = 0;
     pointerActiveRef.current = false;
     membersRef.current = initialHerd.map((m) => ({ ...m }));
     squadRef.current = startingSquad;
@@ -553,7 +557,7 @@ export function BunnyBrigadeModal({
     bossGateTimerRef.current = 4.4;
     stageClearCooldownRef.current = 0;
     const squadPowerScale = 1 + Math.max(0, startingSquad - 8) * 0.032;
-    const initGnomeHp = Math.round(78 * squadPowerScale);
+    const initGnomeHp = Math.round(64 * squadPowerScale);
     gatesRef.current = [createGatePair(nextIdRef.current++, 1, 0)];
     enemiesRef.current = [
       {
@@ -1592,16 +1596,26 @@ export function BunnyBrigadeModal({
         const leftHeld = keys.has('ArrowLeft') || keys.has('KeyA');
         const rightHeld = keys.has('ArrowRight') || keys.has('KeyD');
         const turboKey = keys.has('ShiftLeft') || keys.has('ShiftRight');
-        if (leftHeld !== rightHeld) {
-          const kbSpeed = turboKey ? 3.55 : 2.75;
-          targetURef.current += (rightHeld ? 1 : -1) * kbSpeed * dt;
+        // Keys ease in and out instead of starting/stopping instantly
+        const kbSpeed = turboKey ? 2.4 : 1.85;
+        const kbDesired = leftHeld !== rightHeld ? (rightHeld ? 1 : -1) * kbSpeed : 0;
+        kbVelRef.current += (kbDesired - kbVelRef.current) * (1 - Math.exp(-11 * dt));
+        if (Math.abs(kbVelRef.current) > 0.001) {
+          targetURef.current += kbVelRef.current * dt;
           targetURef.current = Math.max(-0.74, Math.min(0.74, targetURef.current));
         }
 
-        // Snappy near-instant horizontal tracking!
-        const followLambda = pointerActiveRef.current ? 36 : 28;
-        herdURef.current +=
-          (targetURef.current - herdURef.current) * (1 - Math.exp(-followLambda * dt));
+        // Fluid, springy follow (critically damped): glides to the finger/keys and settles without jitter
+        {
+          const smoothTime = pointerActiveRef.current ? 0.11 : 0.14;
+          const omega = 2 / smoothTime;
+          const x = omega * dt;
+          const ex = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+          const change = herdURef.current - targetURef.current;
+          const temp = (herdVelRef.current + omega * change) * dt;
+          herdVelRef.current = (herdVelRef.current - omega * temp) * ex;
+          herdURef.current = targetURef.current + (change + temp) * ex;
+        }
 
         // Stage clear transition timer (snappy 1.05s breather!)
         if (stageClearCooldownRef.current > 0) {
@@ -1624,17 +1638,17 @@ export function BunnyBrigadeModal({
         } else {
           const st = stageRef.current;
           // Progressive difficulty curve: escalates cleanly every stage + gently scales for veteran squads
-          const stageMult = 1 + (st - 1) * 0.58 + Math.pow(st - 1, 1.55) * 0.34;
+          const stageMult = 1 + (st - 1) * 0.42 + Math.pow(st - 1, 1.45) * 0.22;
           const squadPowerScale = 1 + Math.max(0, startingSquadRef.current - 8) * 0.032;
           const hpScale = stageMult * squadPowerScale;
-          const speedMult = Math.min(1.85, 1 + (st - 1) * 0.11);
+          const speedMult = Math.min(1.6, 1 + (st - 1) * 0.08);
 
           // Spawn waves & Boss Badger
           if (!bossSpawnedRef.current && stageDistRef.current >= STAGE_LENGTH) {
             bossSpawnedRef.current = true;
             bossSummonTimerRef.current = Math.max(2.1, 3.3 - st * 0.22);
             bossGateTimerRef.current = 4.0;
-            const bossHp = Math.round(920 * hpScale);
+            const bossHp = Math.round(760 * hpScale);
             enemiesRef.current.push({
               id: nextIdRef.current++,
               kind: 'badger',
@@ -1832,7 +1846,7 @@ export function BunnyBrigadeModal({
         if (fireCooldownRef.current <= 0) {
           fireCooldownRef.current = volleyInterval;
           const streams = Math.min(5, 1 + Math.floor(Math.sqrt(squadRef.current) * 0.62));
-          const damagePerCarrot = (6.5 + Math.min(20, Math.sqrt(squadRef.current) * 3.1)) * powerMult;
+          const damagePerCarrot = (7.5 + Math.min(22, Math.sqrt(squadRef.current) * 3.4)) * powerMult;
           const isGolden = fireBoostTimerRef.current > 0 || upgradesRef.current.power >= 3;
           for (let i = 0; i < streams; i++) {
             const frac = streams === 1 ? 0 : (i / (streams - 1) - 0.5) * 2;

@@ -56,7 +56,7 @@ export function CostumeUnlockToast({
   const previewAppearance = applyCostumeToAppearance(appearance, event);
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-[146px] z-35 flex justify-center px-3 sm:top-20 sm:px-4">
+    <div className="pointer-events-none fixed inset-x-0 top-[128px] z-35 flex justify-center px-3 sm:inset-x-auto sm:left-[300px] sm:right-4 sm:top-[108px] sm:bottom-auto sm:px-0">
       <div className="pointer-events-auto animate-banner-in relative flex w-full max-w-[min(27rem,calc(100vw-1.5rem))] items-center gap-3 overflow-hidden rounded-3xl border-2 border-[#f7a6c0] bg-[#fffdf9] p-3 shadow-2xl sm:gap-3.5 sm:p-3.5">
         {/* Festive static confetti accents */}
         {CONFETTI_PIECES.map((c, idx) => (
