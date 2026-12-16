@@ -339,6 +339,8 @@ export function BunnyBrigadeModal({
   const herdURef = useRef(0);
   const targetURef = useRef(0);
   const herdVelRef = useRef(0); // smooth-follow velocity for fluid steering
+  // Trackpad-style dragging: pressing never jumps the herd; sliding moves it from where it is
+  const dragRef = useRef<{ startX: number; startU: number; width: number } | null>(null);
   const kbVelRef = useRef(0); // eased keyboard steering speed
   const keysRef = useRef<Set<string>>(new Set());
   const pointerActiveRef = useRef(false);
@@ -2252,22 +2254,38 @@ export function BunnyBrigadeModal({
             ref={canvasRef}
             onPointerDown={(e) => {
               pointerActiveRef.current = true;
-              updateTargetFromClientX(e.clientX);
+              const rect = e.currentTarget.getBoundingClientRect();
+              dragRef.current = { startX: e.clientX, startU: herdURef.current, width: Math.max(1, rect.width) };
+              targetURef.current = herdURef.current;
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                /* capture not supported */
+              }
             }}
             onPointerMove={(e) => {
-              if (phase === 'playing') {
-                // Ultra-agile: tracks both mouse hover on desktop & touch drag on mobile!
-                if (e.pointerType === 'mouse' || pointerActiveRef.current) {
-                  pointerActiveRef.current = true;
-                  updateTargetFromClientX(e.clientX);
-                }
+              if (phase !== 'playing') return;
+              const drag = dragRef.current;
+              if (drag) {
+                // relative drag: full bridge width ≈ a comfortable 75% of the screen width swipe
+                const du = ((e.clientX - drag.startX) / drag.width) * 2.0;
+                targetURef.current = Math.max(-0.74, Math.min(0.74, drag.startU + du));
+              } else if (e.pointerType === 'mouse' && e.buttons === 0) {
+                // desktop hover still steers directly (the cursor moves continuously, so no jumps)
+                pointerActiveRef.current = true;
+                updateTargetFromClientX(e.clientX);
               }
             }}
             onPointerUp={() => {
               pointerActiveRef.current = false;
+              dragRef.current = null;
             }}
-            onPointerLeave={() => {
+            onPointerCancel={() => {
               pointerActiveRef.current = false;
+              dragRef.current = null;
+            }}
+            onPointerLeave={(e) => {
+              if (e.pointerType === 'mouse' && !dragRef.current) pointerActiveRef.current = false;
             }}
             className="block h-full max-h-[66vh] w-full cursor-ew-resize touch-none object-contain"
             style={{ aspectRatio: `${LOGICAL_W} / ${LOGICAL_H}` }}

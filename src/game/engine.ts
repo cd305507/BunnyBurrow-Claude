@@ -596,6 +596,8 @@ export function mountBunnyburrowEngine(
   const keys = new Set<string>();
   let virtualMoveX = 0;
   let virtualMoveY = 0;
+  let smoothJoyX = 0; // joystick input lightly smoothed so thumb wobble never jerks the view
+  let smoothJoyY = 0;
   let virtualSprint = false;
   let isDragging = false;
   let mouseDownOnCanvas = false;
@@ -2904,7 +2906,7 @@ export function mountBunnyburrowEngine(
       for (let i = 0; i < e.changedTouches.length; i++) {
         const t = e.changedTouches[i];
         if (t.identifier === lookTouchId) {
-          const sens = 0.0021 * saveState.settings.mouseSensitivity;
+          const sens = 0.0014 * saveState.settings.mouseSensitivity;
           const ySign = saveState.settings.invertY ? -1 : 1;
           const dx = t.clientX - lastPointerX;
           const dy = t.clientY - lastPointerY;
@@ -3441,15 +3443,20 @@ export function mountBunnyburrowEngine(
         (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) -
         (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
 
+      const joyK = 1 - Math.exp(-11 * dt);
+      smoothJoyX += (virtualMoveX - smoothJoyX) * joyK;
+      smoothJoyY += (virtualMoveY - smoothJoyY) * joyK;
+      // softer response to small sideways nudges, full turn when pushed all the way
+      const joyX = Math.sign(smoothJoyX) * Math.pow(Math.abs(smoothJoyX), 1.35);
       const moveForward = pendingDoorAction
         ? 0
-        : Math.abs(virtualMoveY) > 0.05
-          ? virtualMoveY
+        : Math.abs(virtualMoveY) > 0.05 || Math.abs(smoothJoyY) > 0.05
+          ? smoothJoyY
           : keyForward;
       const moveRight = pendingDoorAction
         ? 0
-        : Math.abs(virtualMoveX) > 0.05
-          ? virtualMoveX
+        : Math.abs(virtualMoveX) > 0.05 || Math.abs(smoothJoyX) > 0.05
+          ? joyX
           : keyRight;
 
       const analogMag = Math.min(1, Math.hypot(moveForward, moveRight));
@@ -3474,8 +3481,9 @@ export function mountBunnyburrowEngine(
           const behindYaw = playerYaw + Math.PI;
           const diff = normalizeAngle(behindYaw - targetCameraYaw);
           // Gentle camera follow so left/right turns feel smooth, not whippy
-          const maxAngVel = isBackOnly ? 1.1 : isTurboZoomie ? 3.0 : isSprinting ? 2.3 : 1.85;
-          desiredChaseVel = THREE.MathUtils.clamp(diff * 2.3, -maxAngVel, maxAngVel) * chaseStrength;
+          const chaseScale = isLowPower ? 0.72 : 1;
+          const maxAngVel = (isBackOnly ? 1.0 : isTurboZoomie ? 2.6 : isSprinting ? 2.0 : 1.55) * chaseScale;
+          desiredChaseVel = THREE.MathUtils.clamp(diff * 1.9 * chaseScale, -maxAngVel, maxAngVel) * chaseStrength;
         } else {
           chaseStrength = THREE.MathUtils.damp(chaseStrength, 0, 7, dt);
         }
@@ -3483,9 +3491,9 @@ export function mountBunnyburrowEngine(
         chaseStrength = THREE.MathUtils.damp(chaseStrength, 0, 7, dt);
         backWalkTimer = 0;
       }
-      autoCamVel = THREE.MathUtils.damp(autoCamVel, desiredChaseVel, 5.5, dt);
+      autoCamVel = THREE.MathUtils.damp(autoCamVel, desiredChaseVel, 4.2, dt);
       targetCameraYaw += autoCamVel * dt;
-      cameraYaw = dampAngle(cameraYaw, targetCameraYaw, 8.5, dt);
+      cameraYaw = dampAngle(cameraYaw, targetCameraYaw, isLowPower ? 5.5 : 7, dt);
 
       _forward.set(-Math.sin(cameraYaw), 0, -Math.cos(cameraYaw));
       _right.set(Math.cos(cameraYaw), 0, -Math.sin(cameraYaw));
@@ -3515,7 +3523,7 @@ export function mountBunnyburrowEngine(
         playerPos.z += _moveDir.z * targetSpeed * dt;
 
         const targetYaw = Math.atan2(_moveDir.x, _moveDir.z);
-        playerYaw = dampAngle(playerYaw, targetYaw, isTurboZoomie ? 11 : 7.5, dt);
+        playerYaw = dampAngle(playerYaw, targetYaw, isTurboZoomie ? 10 : isLowPower ? 5.5 : 6.8, dt);
 
         if (isGrounded) {
           hopSoundCooldown -= dt;
