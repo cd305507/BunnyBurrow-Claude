@@ -25,7 +25,7 @@ export function ToastFeed({ toast }: ToastFeedProps) {
 
   if (isMilestone) {
     return (
-      <div className="pointer-events-none fixed inset-x-0 top-[148px] z-30 flex justify-center px-3 sm:top-20 sm:px-4">
+      <div className="pointer-events-none fixed inset-x-0 top-[128px] z-30 flex justify-center px-3 sm:top-20 sm:px-4">
         <div
           className={`animate-banner-in flex w-fit max-w-[min(28rem,calc(100vw-1.5rem))] items-start gap-2.5 overflow-hidden rounded-2xl border-2 px-3.5 py-2.5 shadow-xl sm:items-center sm:gap-3 sm:px-4 ${
             toast.kind === 'rescue' || toast.kind === 'costume'
@@ -79,7 +79,7 @@ export function ToastFeed({ toast }: ToastFeedProps) {
   };
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-[118px] z-25 flex justify-center px-3 sm:top-20 sm:px-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[190px] z-25 flex justify-center px-3 sm:bottom-[124px] sm:px-4">
       <div className="animate-toast-in flex w-fit max-w-[calc(100vw-1.5rem)] flex-wrap items-center justify-center gap-x-2 gap-y-0.5 overflow-hidden rounded-2xl border-2 border-[#a4dfba] bg-white/96 px-3 py-1.5 shadow-md sm:rounded-full sm:px-3.5">
         {renderToastIcon()}
         <span className="min-w-0 text-center text-xs font-extrabold leading-snug text-[#1d3526] break-words">

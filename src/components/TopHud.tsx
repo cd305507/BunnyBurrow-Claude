@@ -107,6 +107,17 @@ export function TopHud({
               <span className="font-mono text-[10px] font-extrabold text-[#d97706] tabular-nums">
                 {hud.score}
               </span>
+              <button
+                type="button"
+                onClick={onOpenJournal}
+                aria-label={`Open Lost Bunnies Journal: ${rescuedCount} of 24 rescued`}
+                className="-my-1 -mr-1 flex shrink-0 items-center gap-0.5 rounded-full bg-[#fff0f5] px-1.5 py-0.5 sm:hidden"
+              >
+                <Heart className="h-3 w-3 fill-[#ec4880] text-[#ec4880]" />
+                <span className="font-mono text-[10px] font-extrabold text-[#d6336c] tabular-nums">
+                  {rescuedCount}/24
+                </span>
+              </button>
             </div>
           </div>
         </div>
@@ -117,7 +128,7 @@ export function TopHud({
           onClick={onOpenJournal}
           title="Open Lost Bunnies Journal (J)"
           aria-label={`Open Lost Bunnies Journal: ${rescuedCount} of 24 rescued`}
-          className="flex items-center justify-between gap-1.5 rounded-2xl border-2 border-[#f5a7c0] bg-[#fff7fa]/96 px-2.5 py-1 text-left shadow-md transition-colors hover:bg-[#ffedf3]"
+          className="hidden items-center justify-between gap-1.5 rounded-2xl border-2 border-[#f5a7c0] bg-[#fff7fa]/96 px-2.5 py-1 text-left shadow-md transition-colors hover:bg-[#ffedf3] sm:flex"
         >
           <div className="flex min-w-0 items-center gap-1.5">
             <Heart className="h-3.5 w-3.5 shrink-0 fill-[#ec4880] text-[#ec4880]" />
@@ -241,7 +252,7 @@ export function TopHud({
                   {goal.distance}m
                 </span>
               </div>
-              <p className="truncate text-[9px] font-semibold text-[#476855] sm:text-[10px]">
+              <p className="hidden truncate text-[9px] font-semibold text-[#476855] sm:block sm:text-[10px]">
                 {goal.subtitle}
               </p>
             </div>
