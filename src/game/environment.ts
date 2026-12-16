@@ -5199,15 +5199,134 @@ export function buildWorldEnvironment(
     g.add(pole, finial, flag);
     group.add(g);
     landmarkFlags.push({ geo: flagGeo, base: (flagGeo.attributes.position.array as Float32Array).slice(), phase: x * 0.3 + z * 0.2 });
-    const sprite = new THREE.Sprite(
-      trackMat(new THREE.SpriteMaterial({ map: makeLabelTexture(icon, label, labelColor), sizeAttenuation: false, depthTest: false, transparent: true })),
-    );
-    sprite.scale.set(0.26, 0.065, 1);
-    sprite.position.set(x, baseY + height + 1.1, z);
-    sprite.renderOrder = 20;
-    group.add(sprite);
-    landmarkLabels.push({ sprite, pos: sprite.position.clone() });
+    void icon;
+    void label;
+    void labelColor;
   };
+  // Glowing ground rings at the exact spot you need to stand to play/enter.
+  // Always in view behind the bunny, pulse gently, and brighten when you step inside.
+  const groundBeacons: Array<{ x: number; z: number; r: number; glow: number; ringMat: THREE.MeshStandardMaterial; fillMat: THREE.MeshBasicMaterial; dots: THREE.Group }> = [];
+  const beaconFillTex = trackTex((() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const x = c.getContext('2d')!;
+    const g = x.createRadialGradient(128, 128, 40, 128, 128, 128);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(0.75, 'rgba(255,255,255,0.35)');
+    g.addColorStop(1, 'rgba(255,255,255,0.9)');
+    x.fillStyle = g;
+    x.fillRect(0, 0, 256, 256);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })());
+  const addGroundBeacon = (x: number, z: number, r: number, hex: number) => {
+    const y = getTerrainHeight(x, z);
+    const ringMat = trackMat(new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 1.2, transparent: true, opacity: 0.7, depthWrite: false }));
+    const fillMat = trackMat(new THREE.MeshBasicMaterial({ map: beaconFillTex, color: hex, transparent: true, opacity: 0.2, depthWrite: false }));
+    const ring = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(r, 0.09, 8, 96)), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(x, y + 0.08, z);
+    const fill = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(r, 64)), fillMat);
+    fill.rotation.x = -Math.PI / 2;
+    fill.position.set(x, y + 0.05, z);
+    fill.renderOrder = 3;
+    const dots = new THREE.Group();
+    dots.position.set(x, y + 0.1, z);
+    const dotGeo = trackGeo(new THREE.SphereGeometry(0.09, 10, 8));
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const d = new THREE.Mesh(dotGeo, ringMat);
+      d.position.set(Math.cos(a) * (r + 0.28), 0, Math.sin(a) * (r + 0.28));
+      dots.add(d);
+    }
+    group.add(ring, fill, dots);
+    groundBeacons.push({ x, z, r, glow: 0, ringMat, fillMat, dots });
+  };
+  addGroundBeacon(0, -7, 3.7, 0x2fb85d);
+  addGroundBeacon(ORDER_BOARD_POS.x, ORDER_BOARD_POS.z, 3.85, 0xf28c28);
+  addGroundBeacon(BRIGADE_POST_POS.x, BRIGADE_POST_POS.z, 3.4, 0xe8455e);
+
+  // Eye-level painted Bunny Brigade banner on two posts with carrot bunting,
+  // set just outside the ring and turned to face the path from the village
+  {
+    const toVillage = new THREE.Vector2(0 - BRIGADE_POST_POS.x, -7 - BRIGADE_POST_POS.z).normalize();
+    const side = new THREE.Vector2(-toVillage.y, toVillage.x);
+    const bx = BRIGADE_POST_POS.x + side.x * 4.3;
+    const bz = BRIGADE_POST_POS.z + side.y * 4.3;
+    const g = new THREE.Group();
+    g.position.set(bx, getTerrainHeight(bx, bz), bz);
+    g.rotation.y = Math.atan2(toVillage.x, toVillage.y);
+    const postMat = materials.woodTimber;
+    [-1.35, 1.35].forEach((px) => {
+      const p = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.09, 0.11, 2.3, 10)), postMat);
+      p.position.set(px, 1.15, 0);
+      p.castShadow = true;
+      const cap = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.16, 0.3, 10)), trackMat(new THREE.MeshStandardMaterial({ color: 0xf07a1e, roughness: 0.5 })));
+      cap.position.set(px, 2.42, 0);
+      g.add(p, cap);
+    });
+    const bannerTex = trackTex((() => {
+      const c = document.createElement('canvas');
+      c.width = 768;
+      c.height = 256;
+      const x = c.getContext('2d')!;
+      x.fillStyle = '#e8455e';
+      x.beginPath();
+      x.roundRect(6, 6, 756, 244, 40);
+      x.fill();
+      x.strokeStyle = '#fff4e2';
+      x.lineWidth = 12;
+      x.beginPath();
+      x.roundRect(22, 22, 724, 212, 30);
+      x.stroke();
+      // painted carrot
+      x.save();
+      x.translate(110, 128);
+      x.rotate(0.5);
+      x.fillStyle = '#ff8c24';
+      x.beginPath();
+      x.moveTo(-30, -40);
+      x.quadraticCurveTo(0, -55, 30, -40);
+      x.lineTo(0, 75);
+      x.closePath();
+      x.fill();
+      x.fillStyle = '#4caf50';
+      for (const dx of [-14, 0, 14]) {
+        x.beginPath();
+        x.ellipse(dx, -60, 8, 22, dx * 0.03, 0, Math.PI * 2);
+        x.fill();
+      }
+      x.restore();
+      x.fillStyle = '#fff8ec';
+      x.font = '800 96px Outfit, "Plus Jakarta Sans", system-ui, sans-serif';
+      x.textBaseline = 'middle';
+      x.fillText('Bunny Brigade', 190, 120, 540);
+      x.font = '700 40px Outfit, system-ui, sans-serif';
+      x.fillStyle = '#ffe0c2';
+      x.fillText('Step in the red ring to play', 194, 196, 530);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    })());
+    const face = trackMat(new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.7, emissive: 0x3a0a10, emissiveIntensity: 0.15 }));
+    const board = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.6, 0.87, 0.08)), [materials.woodPlank, materials.woodPlank, materials.woodPlank, materials.woodPlank, face, face]);
+    board.position.set(0, 1.55, 0);
+    board.castShadow = true;
+    g.add(board);
+    // carrot-orange & cream bunting along the top
+    for (let i = 0; i < 9; i++) {
+      const tri = new THREE.Mesh(
+        trackGeo(new THREE.ConeGeometry(0.11, 0.26, 3)),
+        trackMat(new THREE.MeshStandardMaterial({ color: i % 2 ? 0xfff4e2 : 0xff8c24, roughness: 0.8 })),
+      );
+      tri.rotation.z = Math.PI;
+      tri.position.set(-1.2 + i * 0.3, 2.12 - Math.sin((i / 8) * Math.PI) * 0.1, 0.02);
+      g.add(tri);
+    }
+    group.add(g);
+  }
+
   addLandmark(0, -7, getTerrainHeight(0, -7) + 2.9, 7.4, 0x2fb85d, '🏡', 'Cloverfield Square', '#2fb85d');
   addLandmark(ORDER_BOARD_POS.x + 1.7, ORDER_BOARD_POS.z - 0.9, getTerrainHeight(ORDER_BOARD_POS.x + 1.7, ORDER_BOARD_POS.z - 0.9), 9.2, 0xf28c28, '📋', 'Village Orders', '#f28c28');
   addLandmark(BRIGADE_POST_POS.x - 1.4, BRIGADE_POST_POS.z - 0.6, getTerrainHeight(BRIGADE_POST_POS.x - 1.4, BRIGADE_POST_POS.z - 0.6), 9.6, 0xe8455e, '🥕', 'Bunny Brigade', '#e8455e');
@@ -5222,11 +5341,15 @@ export function buildWorldEnvironment(
       }
       p.needsUpdate = true;
     }
-    for (const l of landmarkLabels) {
-      const d = camPos.distanceTo(l.pos);
-      const m = l.sprite.material as THREE.SpriteMaterial;
-      m.opacity = THREE.MathUtils.smoothstep(d, 14, 24);
-      l.sprite.visible = m.opacity > 0.02 && Math.abs(camPos.x) < WORLD_MESH_SIZE / 2;
+    void camPos;
+    for (const b of groundBeacons) {
+      const inside = Math.hypot(uPlayerPos.value.x - b.x, uPlayerPos.value.z - b.z) <= b.r;
+      b.glow = THREE.MathUtils.lerp(b.glow, inside ? 1 : 0, 0.08);
+      const pulse = 0.5 + 0.5 * Math.sin(time * 2.4 + b.x);
+      b.ringMat.opacity = 0.55 + pulse * 0.25 + b.glow * 0.2;
+      b.ringMat.emissiveIntensity = 0.9 + pulse * 0.5 + b.glow * 1.2;
+      b.fillMat.opacity = 0.16 + pulse * 0.08 + b.glow * 0.22;
+      b.dots.rotation.y = time * 0.35;
     }
   };
 
