@@ -4,6 +4,8 @@ import { createSignLabelTexture, ProceduralMaterialSet } from './materials';
 import { CollectibleType } from './types';
 import {
   BABY_HIDING_BUSHES,
+  BRIGADE_POST_POS,
+  ORDER_BOARD_POS,
   BRIDGE_X,
   BRIDGE_Z,
   BUILDINGS,
@@ -5144,7 +5146,92 @@ export function buildWorldEnvironment(
     crystalChimePulse = 2.4;
   };
 
+
+  // ===========================================================================
+  // Way-finding landmarks: tall waving pennants + floating name labels that stay
+  // readable from far away and fade out once you're close (no clutter up close)
+  // ===========================================================================
+  const landmarkFlags: Array<{ geo: THREE.BufferGeometry; base: Float32Array; phase: number }> = [];
+  const landmarkLabels: Array<{ sprite: THREE.Sprite; pos: THREE.Vector3 }> = [];
+  const makeLabelTexture = (icon: string, text: string, color: string) => {
+    const c = document.createElement('canvas');
+    c.width = 640;
+    c.height = 160;
+    const x = c.getContext('2d')!;
+    const r = 70;
+    x.fillStyle = 'rgba(255,255,255,0.96)';
+    x.strokeStyle = color;
+    x.lineWidth = 12;
+    x.beginPath();
+    x.roundRect(10, 10, 620, 140, r);
+    x.fill();
+    x.stroke();
+    x.font = '84px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+    x.textBaseline = 'middle';
+    x.fillText(icon, 44, 84);
+    x.fillStyle = '#1d3526';
+    x.font = '800 64px Outfit, "Plus Jakarta Sans", system-ui, sans-serif';
+    x.fillText(text, 150, 86, 460);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return trackTex(t);
+  };
+  const addLandmark = (x: number, z: number, baseY: number, height: number, flagHex: number, icon: string, label: string, labelColor: string) => {
+    const g = new THREE.Group();
+    g.position.set(x, baseY, z);
+    const stripe = trackMat(new THREE.MeshStandardMaterial({ color: 0xfdf6ec, roughness: 0.6 }));
+    const pole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.07, 0.1, height, 12)), stripe);
+    pole.position.y = height / 2;
+    pole.castShadow = true;
+    const finial = new THREE.Mesh(
+      trackGeo(new THREE.SphereGeometry(0.17, 16, 12)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0xf6c453, emissive: 0xd99a1e, emissiveIntensity: 0.8, metalness: 0.5, roughness: 0.3 })),
+    );
+    finial.position.y = height + 0.12;
+    const flagGeo = trackGeo(new THREE.PlaneGeometry(2.6, 1.5, 14, 4));
+    flagGeo.translate(1.3, 0, 0);
+    const flag = new THREE.Mesh(
+      flagGeo,
+      trackMat(new THREE.MeshStandardMaterial({ color: flagHex, roughness: 0.75, side: THREE.DoubleSide, emissive: flagHex, emissiveIntensity: 0.18 })),
+    );
+    flag.position.y = height - 0.95;
+    flag.castShadow = true;
+    g.add(pole, finial, flag);
+    group.add(g);
+    landmarkFlags.push({ geo: flagGeo, base: (flagGeo.attributes.position.array as Float32Array).slice(), phase: x * 0.3 + z * 0.2 });
+    const sprite = new THREE.Sprite(
+      trackMat(new THREE.SpriteMaterial({ map: makeLabelTexture(icon, label, labelColor), sizeAttenuation: false, depthTest: false, transparent: true })),
+    );
+    sprite.scale.set(0.26, 0.065, 1);
+    sprite.position.set(x, baseY + height + 1.1, z);
+    sprite.renderOrder = 20;
+    group.add(sprite);
+    landmarkLabels.push({ sprite, pos: sprite.position.clone() });
+  };
+  addLandmark(0, -7, getTerrainHeight(0, -7) + 2.9, 7.4, 0x2fb85d, '🏡', 'Cloverfield Square', '#2fb85d');
+  addLandmark(ORDER_BOARD_POS.x + 1.7, ORDER_BOARD_POS.z - 0.9, getTerrainHeight(ORDER_BOARD_POS.x + 1.7, ORDER_BOARD_POS.z - 0.9), 9.2, 0xf28c28, '📋', 'Village Orders', '#f28c28');
+  addLandmark(BRIGADE_POST_POS.x - 1.4, BRIGADE_POST_POS.z - 0.6, getTerrainHeight(BRIGADE_POST_POS.x - 1.4, BRIGADE_POST_POS.z - 0.6), 9.6, 0xe8455e, '🥕', 'Bunny Brigade', '#e8455e');
+  const updateLandmarks = (camPos: THREE.Vector3, time: number) => {
+    for (const f of landmarkFlags) {
+      const p = f.geo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < p.count; i++) {
+        const bx = f.base[i * 3];
+        const by = f.base[i * 3 + 1];
+        const k = bx / 2.6;
+        p.setZ(i, Math.sin(bx * 2.2 - time * 4 + f.phase) * 0.22 * k + Math.sin(by * 3 + time * 2.6) * 0.05 * k);
+      }
+      p.needsUpdate = true;
+    }
+    for (const l of landmarkLabels) {
+      const d = camPos.distanceTo(l.pos);
+      const m = l.sprite.material as THREE.SpriteMaterial;
+      m.opacity = THREE.MathUtils.smoothstep(d, 14, 24);
+      l.sprite.visible = m.opacity > 0.02 && Math.abs(camPos.x) < WORLD_MESH_SIZE / 2;
+    }
+  };
+
   const updateShaderUniforms = (camPos: THREE.Vector3, playerPos: THREE.Vector3, time: number) => {
+    updateLandmarks(camPos, time);
     uCamPos.value.copy(camPos);
     uPlayerPos.value.copy(playerPos);
     uTime.value = time;

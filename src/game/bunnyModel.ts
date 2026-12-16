@@ -649,33 +649,33 @@ export function createBunnyRig(
       );
   };
   const capDome = new THREE.Mesh(
-    new THREE.SphereGeometry(0.345, 40, 20, 0, Math.PI * 2, 0, Math.PI * 0.4),
+    new THREE.SphereGeometry(0.345, 48, 26, 0, Math.PI * 2, 0, Math.PI * 0.62),
     bandanaMat,
   );
   capDome.scale.set(1.1, 0.98, 1.07);
-  capDome.rotation.x = -0.32;
+  capDome.rotation.x = -0.75; // hood tilt: front hem just above the eyes, back drapes to the nape
   capDome.position.set(0, 0.01, -0.01);
   capDome.castShadow = true;
-  const hemR = 0.345 * Math.sin(Math.PI * 0.4);
-  const hemY = 0.345 * Math.cos(Math.PI * 0.4);
+  const hemR = 0.345 * Math.sin(Math.PI * 0.62);
+  const hemY = 0.345 * Math.cos(Math.PI * 0.62);
   const capHem = new THREE.Mesh(new THREE.TorusGeometry(hemR, 0.032, 10, 44), bandanaMat);
   capHem.rotation.x = Math.PI / 2;
   capHem.position.y = hemY * 0.98;
   capHem.scale.set(1.1, 1.07, 1);
   const hemPivot = new THREE.Group();
-  hemPivot.rotation.x = -0.32;
+  hemPivot.rotation.x = -0.75;
   hemPivot.position.set(0, 0.01, -0.01);
   hemPivot.add(capHem);
   const bandRing = capDome; // kept name for the rest of the rig
   const bandKnot = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 12), bandanaMat);
   bandKnot.scale.set(1.25, 0.9, 0.85);
-  bandKnot.position.set(0, 0.02, -0.355);
+  bandKnot.position.set(0, -0.2, -0.33);
   const tailGeo = new THREE.CapsuleGeometry(0.05, 0.2, 6, 12);
   tailGeo.scale(1.25, 1, 0.42);
   [-1, 1].forEach((side) => {
     const tail = new THREE.Mesh(tailGeo, bandanaMat);
-    tail.position.set(side * 0.085, -0.1, -0.37);
-    tail.rotation.set(0.35, 0, side * 0.55);
+    tail.position.set(side * 0.09, -0.32, -0.33);
+    tail.rotation.set(0.25, 0, side * 0.5);
     tail.castShadow = true;
     hatBandana.add(tail);
   });

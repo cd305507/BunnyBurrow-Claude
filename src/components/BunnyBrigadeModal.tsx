@@ -680,7 +680,9 @@ export function BunnyBrigadeModal({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const lowPowerDevice =
+      window.matchMedia?.('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 600;
+    const dpr = Math.min(window.devicePixelRatio || 1, lowPowerDevice ? 1.35 : 2);
     canvas.width = Math.round(LOGICAL_W * dpr);
     canvas.height = Math.round(LOGICAL_H * dpr);
 
@@ -688,7 +690,8 @@ export function BunnyBrigadeModal({
     let lastTs = performance.now();
     let hudSyncAccum = 0;
 
-    const spawnBurst = (x: number, y: number, color: string, count = 8) => {
+    const spawnBurst = (x: number, y: number, color: string, countIn = 8) => {
+      const count = lowPowerDevice ? Math.ceil(countIn * 0.5) : countIn;
       for (let i = 0; i < count; i++) {
         const ang = (i / count) * Math.PI * 2 + Math.random() * 0.5;
         const spd = 48 + Math.random() * 115;
@@ -1098,7 +1101,7 @@ export function BunnyBrigadeModal({
         ctx.textBaseline = 'middle';
         ctx.fillStyle = '#ffffff';
         ctx.shadowColor = 'rgba(18, 44, 72, 0.72)';
-        ctx.shadowBlur = 5 * s;
+        ctx.shadowBlur = lowPowerDevice ? 0 : 5 * s;
         ctx.font = `900 ${Math.max(10, Math.round(30 * s))}px "Fredoka", "Nunito", system-ui, sans-serif`;
         ctx.fillText(opt.labelTop, x, y - h * 0.46);
         ctx.font = `800 ${Math.max(7, Math.round(13 * s))}px "Nunito", system-ui, sans-serif`;
@@ -2175,7 +2178,7 @@ export function BunnyBrigadeModal({
         ctx.font = '800 12px "Nunito", sans-serif';
         ctx.textAlign = 'center';
         ctx.shadowColor = 'rgba(32, 18, 6, 0.7)';
-        ctx.shadowBlur = 4;
+        ctx.shadowBlur = lowPowerDevice ? 0 : 4;
         ctx.fillText('←  MOVE MOUSE, SWIPE, OR A / D TO STEER HERD  →', LOGICAL_W * 0.5, LOGICAL_H - 14);
         ctx.restore();
       }

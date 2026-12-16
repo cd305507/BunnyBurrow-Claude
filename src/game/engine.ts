@@ -3398,6 +3398,7 @@ export function mountBunnyburrowEngine(
 
   pushHudSnapshot(false);
 
+  let pausedFrames = 0;
   const tick = () => {
     if (disposed) return;
     const rawDt = clock.getDelta();
@@ -3500,7 +3501,9 @@ export function mountBunnyburrowEngine(
           saveState.builtProjects.includes('lantern_promenade') &&
           getRegionAt(playerPos.x, playerPos.z).id === 'village';
         const buffMult = (speedBuffTimer > 0 ? 1.24 : 1.0) * (inVillagePromenade ? 1.12 : 1.0);
-        const maxSpeed = (isTurboZoomie ? 22.8 : isSprinting ? 12.2 : 7.6) * buffMult;
+        // Desktop walks a little brisker (still clearly slower than a sprint)
+        const walkSpeed = isLowPower ? 7.6 : 9.4;
+        const maxSpeed = (isTurboZoomie ? 22.8 : isSprinting ? 12.2 : walkSpeed) * buffMult;
         const speedScale =
           Math.abs(virtualMoveX) > 0.05 || Math.abs(virtualMoveY) > 0.05
             ? Math.max(0.38, analogMag)
@@ -4032,7 +4035,10 @@ export function mountBunnyburrowEngine(
     camera.lookAt(_camTarget);
     worldEnv.updateShaderUniforms(camera.position, _camTarget, elapsed);
 
-    renderFrame();
+    // While a window (map, Brigade, menus) is open the world is frozen: draw a couple of
+    // frames for the backdrop, then stop re-rendering so the window gets the whole device.
+    pausedFrames = paused ? pausedFrames + 1 : 0;
+    if (pausedFrames <= 2) renderFrame();
 
     if (isSoftwareGl) {
       afterDraw(tick);

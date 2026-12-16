@@ -12,7 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { User } from '../game/account';
-import { useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { HudSnapshot } from '../game/types';
 import {
   BerryIcon,
@@ -34,6 +34,15 @@ interface TopHudProps {
   onOpenCustomize: () => void;
   onOpenPause: () => void;
   onTrackGoal: (goalId: string) => void;
+  onLayout?: (layout: HudLayout) => void;
+}
+
+/** Live screen edges of the HUD so alerts can sit just below it, never on top of it. */
+export interface HudLayout {
+  leftRight: number;
+  leftBottom: number;
+  rightLeft: number;
+  rightBottom: number;
 }
 
 export function TopHud({
@@ -47,7 +56,27 @@ export function TopHud({
   onOpenCustomize,
   onOpenPause,
   onTrackGoal,
+  onLayout,
 }: TopHudProps) {
+  const leftColRef = useRef<HTMLDivElement>(null);
+  const rightColRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const report = () => {
+      const l = leftColRef.current?.getBoundingClientRect();
+      const r = rightColRef.current?.getBoundingClientRect();
+      if (!l || !r || !onLayout) return;
+      onLayout({ leftRight: l.right, leftBottom: l.bottom, rightLeft: r.left, rightBottom: r.bottom });
+    };
+    report();
+    const ro = new ResizeObserver(report);
+    if (leftColRef.current) ro.observe(leftColRef.current);
+    if (rightColRef.current) ro.observe(rightColRef.current);
+    window.addEventListener('resize', report);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', report);
+    };
+  }, [onLayout]);
   const xpPct = Math.round(hud.levelInfo.progress * 100);
   const goal = hud.trackedGoal;
   const rescuedCount = hud.rescuedBabies.length;
@@ -82,7 +111,7 @@ export function TopHud({
       }}
     >
       {/* Top-Left: Clean Level Pill, Lost Bunnies Journal, Active Trial Timer, & Compass Goal */}
-      <div className="pointer-events-auto flex min-w-0 flex-1 max-w-[min(250px,calc(100vw_-_172px))] flex-col gap-1.5 sm:max-w-[270px]">
+      <div ref={leftColRef} className="pointer-events-auto flex min-w-0 flex-1 max-w-[min(250px,calc(100vw_-_172px))] flex-col gap-1.5 sm:max-w-[270px]">
         <div className="flex items-center gap-1.5 rounded-2xl border-2 border-[#a4dfba] bg-white/95 py-1.5 pl-1.5 pr-2 shadow-md sm:gap-2.5 sm:pr-3.5">
           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-[#ffe98f] bg-[#ffb72b] font-display text-xs font-extrabold text-[#1d3526] shadow-sm tabular-nums sm:h-8 sm:w-8 sm:text-sm">
             {hud.levelInfo.level}
@@ -262,7 +291,7 @@ export function TopHud({
       </div>
 
       {/* Top-Right: Compact Single-Row Backpack Bar + Clean 3-Button Toolbar */}
-      <div className="pointer-events-auto flex shrink-0 flex-col items-end gap-1.5">
+      <div ref={rightColRef} className="pointer-events-auto flex shrink-0 flex-col items-end gap-1.5">
         {/* Clickable Bag Strip with Real Collectible Icons */}
         <button
           type="button"

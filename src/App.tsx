@@ -1,5 +1,6 @@
 import type { User } from './game/account';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type React from 'react';
 import { BackpackModal } from './components/BackpackModal';
 import { BottomBar } from './components/BottomBar';
 import { BunnyBrigadeModal } from './components/BunnyBrigadeModal';
@@ -14,6 +15,7 @@ import { OrderBoardModal } from './components/OrderBoardModal';
 import { PauseModal } from './components/PauseModal';
 import { ScoreboardSavesModal } from './components/ScoreboardSavesModal';
 import { ToastFeed } from './components/ToastFeed';
+import type { HudLayout } from './components/TopHud';
 import { TopHud } from './components/TopHud';
 import { TouchControls } from './components/TouchControls';
 import { VillageProjectsModal } from './components/VillageProjectsModal';
@@ -81,6 +83,30 @@ export default function App() {
   const [contextLost, setContextLost] = useState(false);
   const [doorFading, setDoorFading] = useState(false);
   const [activeToast, setActiveToast] = useState<HudToast | null>(null);
+  // Alerts live in one lane just below the HUD: beside the left cards on wide screens,
+  // or as a full-width strip under the whole HUD on phones — never on top of anything.
+  const [hudLayout, setHudLayout] = useState<HudLayout | null>(null);
+  const handleHudLayout = useCallback((l: HudLayout) => {
+    setHudLayout((prev) =>
+      prev &&
+      Math.abs(prev.leftRight - l.leftRight) < 1 &&
+      Math.abs(prev.leftBottom - l.leftBottom) < 1 &&
+      Math.abs(prev.rightBottom - l.rightBottom) < 1 &&
+      Math.abs(prev.rightLeft - l.rightLeft) < 1
+        ? prev
+        : l,
+    );
+  }, []);
+  const alertLaneStyle = useMemo<React.CSSProperties>(() => {
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+    const gap = 10;
+    if (!hudLayout) return { top: 120, left: 12, right: 12 };
+    const besideWidth = vw - hudLayout.leftRight - gap - 16;
+    if (vw >= 640 && besideWidth >= 300) {
+      return { top: hudLayout.rightBottom + gap, left: hudLayout.leftRight + gap, right: 16 };
+    }
+    return { top: Math.max(hudLayout.leftBottom, hudLayout.rightBottom) + gap, left: 12, right: 12 };
+  }, [hudLayout]);
   const [activeCostumeUnlock, setActiveCostumeUnlock] = useState<CostumeUnlockEvent | null>(null);
   const [activeNpcChat, setActiveNpcChat] = useState<ActiveNpcChat | null>(null);
 
@@ -665,6 +691,7 @@ export default function App() {
         }
         onOpenPause={() => setActiveModal((m) => (m === 'pause' ? 'none' : 'pause'))}
         onTrackGoal={(goalId) => engineRef.current?.setTrackedGoal(goalId)}
+        onLayout={handleHudLayout}
       />
 
       {/* Desktop radar & keyboard bar OR Mobile touch thumbstick & buttons */}
@@ -690,7 +717,9 @@ export default function App() {
         </>
       )}
 
-      {!activeCostumeUnlock && <ToastFeed toast={activeToast} />}
+      {!activeCostumeUnlock && activeModal === 'none' && (
+        <ToastFeed toast={activeToast} laneStyle={alertLaneStyle} />
+      )}
 
       {activeModal === 'none' && activeCostumeUnlock && (
         <CostumeUnlockToast
@@ -698,6 +727,7 @@ export default function App() {
           appearance={appearance}
           onWearNow={handleWearUnlockedCostume}
           onDismiss={() => setActiveCostumeUnlock(null)}
+          laneStyle={alertLaneStyle}
         />
       )}
 

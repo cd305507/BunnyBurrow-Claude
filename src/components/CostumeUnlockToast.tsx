@@ -1,3 +1,4 @@
+import type React from 'react';
 import { Check, Sparkles, X } from 'lucide-react';
 import {
   BunnyAppearance,
@@ -15,6 +16,7 @@ interface CostumeUnlockToastProps {
   appearance: BunnyAppearance;
   onWearNow: (nextAppearance: BunnyAppearance) => void;
   onDismiss: () => void;
+  laneStyle: React.CSSProperties;
 }
 
 export function applyCostumeToAppearance(
@@ -50,13 +52,14 @@ export function CostumeUnlockToast({
   appearance,
   onWearNow,
   onDismiss,
+  laneStyle,
 }: CostumeUnlockToastProps) {
   if (!event) return null;
 
   const previewAppearance = applyCostumeToAppearance(appearance, event);
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-[128px] z-35 flex justify-center px-3 sm:inset-x-auto sm:left-[300px] sm:right-4 sm:top-[108px] sm:bottom-auto sm:px-0">
+    <div className="pointer-events-none fixed z-35 flex justify-center" style={laneStyle}>
       <div className="pointer-events-auto animate-banner-in relative flex w-full max-w-[min(27rem,calc(100vw-1.5rem))] items-center gap-3 overflow-hidden rounded-3xl border-2 border-[#f7a6c0] bg-[#fffdf9] p-3 shadow-2xl sm:gap-3.5 sm:p-3.5">
         {/* Festive static confetti accents */}
         {CONFETTI_PIECES.map((c, idx) => (

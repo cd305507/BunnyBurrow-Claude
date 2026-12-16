@@ -1,3 +1,4 @@
+import type React from 'react';
 import { Award, Compass, Flag, Gift, Heart, Sparkles } from 'lucide-react';
 import { HudToast } from '../game/types';
 import {
@@ -10,9 +11,10 @@ import {
 
 interface ToastFeedProps {
   toast: HudToast | null;
+  laneStyle: React.CSSProperties;
 }
 
-export function ToastFeed({ toast }: ToastFeedProps) {
+export function ToastFeed({ toast, laneStyle }: ToastFeedProps) {
   if (!toast) return null;
 
   const isMilestone =
@@ -25,9 +27,9 @@ export function ToastFeed({ toast }: ToastFeedProps) {
 
   if (isMilestone) {
     return (
-      <div className="pointer-events-none fixed inset-x-0 top-[128px] z-30 flex justify-center px-3 sm:inset-x-auto sm:left-[300px] sm:right-4 sm:top-[108px] sm:bottom-auto sm:px-0">
+      <div className="pointer-events-none fixed z-30 flex justify-center" style={laneStyle}>
         <div
-          className={`animate-banner-in flex w-fit max-w-[min(28rem,calc(100vw-1.5rem))] items-start gap-2.5 overflow-hidden rounded-2xl border-2 px-3.5 py-2.5 shadow-xl sm:max-w-full sm:items-center sm:gap-3 sm:border-[3px] sm:px-5 sm:py-3 ${
+          className={`animate-banner-in flex w-fit max-w-full sm:max-w-[28rem] items-start gap-2.5 overflow-hidden rounded-2xl border-2 px-3.5 py-2.5 shadow-xl sm:max-w-full sm:items-center sm:gap-3 sm:border-[3px] sm:px-5 sm:py-3 ${
             toast.kind === 'rescue' || toast.kind === 'costume'
               ? 'border-[#f59cb8] bg-[#fff7fa]/98'
               : 'border-[#7fd99b] bg-white/96'
@@ -79,8 +81,8 @@ export function ToastFeed({ toast }: ToastFeedProps) {
   };
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[190px] z-25 flex justify-center px-3 sm:inset-x-auto sm:left-[300px] sm:right-4 sm:top-[108px] sm:bottom-auto sm:px-0">
-      <div className="animate-toast-in flex w-fit max-w-[calc(100vw-1.5rem)] flex-wrap items-center justify-center gap-x-2 gap-y-0.5 overflow-hidden rounded-2xl border-2 border-[#a4dfba] bg-white/96 px-3 py-1.5 shadow-md sm:max-w-full sm:gap-x-2.5 sm:rounded-full sm:border-[3px] sm:border-[#5fcf86] sm:px-5 sm:py-2.5 sm:shadow-xl">
+    <div className="pointer-events-none fixed z-25 flex justify-center" style={laneStyle}>
+      <div className="animate-toast-in flex w-fit max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-0.5 overflow-hidden rounded-2xl border-2 border-[#a4dfba] bg-white/96 px-3 py-1.5 shadow-md sm:max-w-full sm:gap-x-2.5 sm:rounded-full sm:border-[3px] sm:border-[#5fcf86] sm:px-5 sm:py-2.5 sm:shadow-xl">
         {renderToastIcon()}
         <span className="min-w-0 text-center text-xs font-extrabold leading-snug text-[#1d3526] break-words sm:text-base">
           {toast.title}
