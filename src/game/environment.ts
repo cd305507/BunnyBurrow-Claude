@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createSignLabelTexture, ProceduralMaterialSet } from './materials';
 import { CollectibleType } from './types';
 import {
@@ -85,6 +85,33 @@ interface ChimneySmokePuff {
   baseZ: number;
   phase: number;
   speed: number;
+}
+
+// Smooth, gently lumpy organic blob (foliage puffs, bushes, rocks): welded vertices
+// so normals are smooth, with soft noise so repeated puffs never look identical.
+function organicBlob(radius: number, detail = 4, amp = 0.1, seed = 1): THREE.BufferGeometry {
+  let g: THREE.BufferGeometry = new THREE.IcosahedronGeometry(radius, detail);
+  g.deleteAttribute('normal');
+  g.deleteAttribute('uv');
+  g = mergeVertices(g);
+  const p = g.attributes.position as THREE.BufferAttribute;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).divideScalar(radius);
+    const k = 1 + amp * (Math.sin(v.x * 4.1 + seed) * Math.sin(v.y * 3.7 - seed) + 0.6 * Math.sin(v.z * 6.3 + v.x * 2 + seed * 2));
+    v.multiplyScalar(radius * k);
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  // keep a simple spherical UV so textured materials still map
+  const uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).normalize();
+    uv[i * 2] = 0.5 + Math.atan2(v.z, v.x) / (2 * Math.PI);
+    uv[i * 2 + 1] = 0.5 + Math.asin(THREE.MathUtils.clamp(v.y, -1, 1)) / Math.PI;
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return g;
 }
 
 function mergeCleanGeos(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
@@ -312,6 +339,7 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
 
   const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(posAttr.count * 3);
+  const groundMix = new Float32Array(posAttr.count * 2); // x: dirt path/bank, y: cobblestone
 
   const grassVillage = new THREE.Color('#6ec05b');
   const villageCobble = new THREE.Color('#dfd3be');
@@ -374,9 +402,20 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
     colors[i * 3] = tmpColor.r;
     colors[i * 3 + 1] = tmpColor.g;
     colors[i * 3 + 2] = tmpColor.b;
+
+    const bankAmt = THREE.MathUtils.clamp((streamDepth - 0.02) / 0.3, 0, 1);
+    let dirtAmt = 0;
+    let cobbleAmt = 0;
+    if (pathFactor > 0.02 && streamDepth < 0.15) {
+      if (Math.hypot(x, z + 7) < 10.6) cobbleAmt = THREE.MathUtils.smoothstep(pathFactor, 0.08, 0.55);
+      else dirtAmt = THREE.MathUtils.smoothstep(pathFactor, 0.12, 0.6);
+    }
+    groundMix[i * 2] = Math.max(dirtAmt, bankAmt);
+    groundMix[i * 2 + 1] = cobbleAmt;
   }
 
   terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  terrainGeo.setAttribute('aGround', new THREE.BufferAttribute(groundMix, 2));
   terrainGeo.computeVertexNormals();
 
   const terrainMat = trackMat(
@@ -389,6 +428,24 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
       metalness: 0.0,
     }),
   );
+  // Blend real dirt-with-pebbles on paths & banks and cobblestones in the square
+  terrainMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uDirtMap = { value: materials.dirtMap };
+    shader.uniforms.uCobbleMap = { value: materials.cobbleMap };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n attribute vec2 aGround;\n varying vec2 vGround;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vGround = aGround;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n uniform sampler2D uDirtMap;\n uniform sampler2D uCobbleMap;\n varying vec2 vGround;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        vec3 dirtC = texture2D(uDirtMap, vMapUv).rgb;
+        vec3 cobC = texture2D(uCobbleMap, vMapUv * 2.3).rgb;
+        diffuseColor.rgb = mix(diffuseColor.rgb, dirtC, smoothstep(0.08, 0.9, vGround.x));
+        diffuseColor.rgb = mix(diffuseColor.rgb, cobC * vec3(0.9, 0.86, 0.8), smoothstep(0.05, 0.8, vGround.y));`,
+      );
+  };
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
@@ -396,44 +453,158 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
   // ---------------------------------------------------------------------------
   // 2. Winding Babbling Brook + Smooth Stepping Stones & Lily Pads
   // ---------------------------------------------------------------------------
-  const streamSteps = 160;
+  const streamSteps = 220;
+  const across = 12;
+  const halfWidth = 4.4;
   const streamPositions: number[] = [];
+  const streamDepths: number[] = [];
   const streamIndices: number[] = [];
-  const halfWidth = 4.15;
   for (let i = 0; i <= streamSteps; i++) {
     const z = -WORLD_MESH_SIZE / 2 + (i / streamSteps) * WORLD_MESH_SIZE;
     const cx = getStreamCenterX(z);
     const waterY = getTerrainHeight(cx - 5.5, z) - 0.35;
-    streamPositions.push(cx - halfWidth, waterY, z);
-    streamPositions.push(cx + halfWidth, waterY, z);
+    for (let j = 0; j <= across; j++) {
+      const x = cx + (j / across - 0.5) * 2 * halfWidth;
+      streamPositions.push(x, waterY, z);
+      streamDepths.push(waterY - getTerrainHeight(x, z));
+    }
     if (i < streamSteps) {
-      const a = i * 2;
-      const b = a + 1;
-      const c = a + 2;
-      const d = a + 3;
-      streamIndices.push(a, c, b, b, c, d);
+      for (let j = 0; j < across; j++) {
+        const p = i * (across + 1) + j;
+        const q = p + across + 1;
+        streamIndices.push(p, q, p + 1, q, q + 1, p + 1);
+      }
     }
   }
   const waterGeo = trackGeo(new THREE.BufferGeometry());
   waterGeo.setAttribute('position', new THREE.Float32BufferAttribute(streamPositions, 3));
+  waterGeo.setAttribute('aDepth', new THREE.Float32BufferAttribute(streamDepths, 1));
   waterGeo.setIndex(streamIndices);
-  waterGeo.computeVertexNormals();
-  const waterMesh = new THREE.Mesh(waterGeo, materials.water);
-  waterMesh.receiveShadow = true;
-  group.add(waterMesh);
 
   const crossingZ = 22;
   const crossingCenter = getStreamCenterX(crossingZ);
-  const stepStoneGeo = trackGeo(new THREE.CylinderGeometry(0.62, 0.72, 0.25, 16));
+  const stoneSpots: THREE.Vector4[] = [];
+  // Rounded, mossy-topped stepping stones (same footprint and height as before)
+  const stoneProfile: THREE.Vector2[] = [];
+  for (let k = 0; k <= 10; k++) {
+    const t = k / 10;
+    const r = t < 0.7 ? 0.72 - t * 0.08 : 0.664 - Math.pow((t - 0.7) / 0.3, 2) * 0.32;
+    stoneProfile.push(new THREE.Vector2(Math.max(0.02, r), -0.13 + t * 0.26));
+  }
+  stoneProfile.push(new THREE.Vector2(0, 0.13));
+  const stepStoneGeo = trackGeo(new THREE.LatheGeometry(stoneProfile, 28));
+  {
+    const sp = stepStoneGeo.attributes.position as THREE.BufferAttribute;
+    const mossCols = new Float32Array(sp.count * 3);
+    const base = new THREE.Color(1, 1, 1);
+    const moss = new THREE.Color('#9fbf6a');
+    for (let k = 0; k < sp.count; k++) {
+      const yy = sp.getY(k);
+      const m = THREE.MathUtils.smoothstep(yy, 0.04, 0.13) * (0.55 + 0.45 * Math.sin(sp.getX(k) * 7 + sp.getZ(k) * 5));
+      const c = base.clone().lerp(moss, Math.max(0, m));
+      mossCols.set([c.r, c.g, c.b], k * 3);
+    }
+    stepStoneGeo.setAttribute('color', new THREE.BufferAttribute(mossCols, 3));
+  }
+  const stepStoneMat = trackMat(materials.stone.clone());
+  stepStoneMat.vertexColors = true;
   for (let s = -3; s <= 3; s++) {
     const sx = crossingCenter + s * 1.15;
     const sz = crossingZ + Math.sin(s * 1.4) * 0.55;
-    const stoneMesh = new THREE.Mesh(stepStoneGeo, materials.stone);
+    const stoneMesh = new THREE.Mesh(stepStoneGeo, stepStoneMat);
     stoneMesh.position.set(sx, getTerrainHeight(crossingCenter - 5.5, sz) - 0.32, sz);
     stoneMesh.rotation.y = s * 0.7;
+    stoneMesh.castShadow = true;
     stoneMesh.receiveShadow = true;
     group.add(stoneMesh);
+    stoneSpots.push(new THREE.Vector4(sx, sz, 0.7, 1));
   }
+  while (stoneSpots.length < 10) stoneSpots.push(new THREE.Vector4(0, 0, 0, 0));
+
+  // Living brook: teal depth colour, scrolling ripples, sky reflection, sun glints & foam
+  const brookMat = trackMat(
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uTime,
+        uSun: { value: new THREE.Vector3(35, 52, 28).normalize() },
+        uSky: { value: new THREE.Color('#a9d4e6') },
+        uShallow: { value: new THREE.Color('#30a9a4') },
+        uDeep: { value: new THREE.Color('#14708a') },
+        uFoam: { value: new THREE.Color('#ffffff') },
+        uSunCol: { value: new THREE.Color('#fff3d8') },
+        uFog: { value: new THREE.Color('#d6e6ea') },
+        uFogD: { value: 0.0026 },
+        uStones: { value: stoneSpots },
+      },
+      vertexShader: `
+        attribute float aDepth;
+        uniform float uTime;
+        varying float vDepth;
+        varying vec3 vW;
+        void main() {
+          vDepth = aDepth;
+          vec4 w = modelMatrix * vec4(position, 1.0);
+          w.y += sin(w.z * 0.9 - uTime * 2.4) * 0.02;
+          vW = w.xyz;
+          gl_Position = projectionMatrix * viewMatrix * w;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime, uFogD;
+        uniform vec3 uSun, uSky, uShallow, uDeep, uFoam, uSunCol, uFog;
+        uniform vec4 uStones[10];
+        varying float vDepth;
+        varying vec3 vW;
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float vnoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        float wave(vec2 p) {
+          float t = uTime;
+          return vnoise(p * 0.9 + vec2(0.2, t * 0.55)) * 0.6 + vnoise(p * 2.3 + vec2(t * 0.25, t * 1.1)) * 0.3 + vnoise(p * 5.1 + vec2(0.0, t * 1.8)) * 0.1;
+        }
+        void main() {
+          vec2 p = vW.xz;
+          float e = 0.06;
+          float h0 = wave(p), hx = wave(p + vec2(e, 0.0)), hz = wave(p + vec2(0.0, e));
+          vec3 N = normalize(vec3((h0 - hx) / e * 0.4, 1.0, (h0 - hz) / e * 0.4));
+          vec3 V = normalize(cameraPosition - vW);
+          float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+          float dF = smoothstep(0.0, 0.9, vDepth);
+          vec3 col = mix(uShallow, uDeep, dF);
+          col = mix(col, uSky, fres * 0.5 + 0.03);
+          vec3 R = reflect(-V, N);
+          float sp = pow(max(dot(R, uSun), 0.0), 260.0);
+          float tw = smoothstep(0.62, 0.92, vnoise(p * 7.0 + vec2(uTime * 2.3, uTime * 3.1)));
+          col += uSunCol * sp * (2.5 + tw * 14.0);
+          float edge = 1.0 - smoothstep(0.0, 0.2, vDepth + (vnoise(p * 3.0 + vec2(0.0, uTime)) - 0.5) * 0.18);
+          float st = 0.0;
+          for (int i = 0; i < 10; i++) {
+            if (uStones[i].w < 0.5) continue;
+            vec2 d = p - uStones[i].xy;
+            float r = length(d) - uStones[i].z;
+            st = max(st, 1.0 - smoothstep(0.0, 0.6, r + (vnoise(p * 6.0 + vec2(0.0, uTime * 2.5)) - 0.5) * 0.35));
+          }
+          float foam = clamp(max(edge, st), 0.0, 1.0);
+          foam *= smoothstep(0.25, 0.6, vnoise(p * 5.5 + vec2(uTime * 0.4, uTime * 1.6)) + foam * 0.45);
+          col = mix(col, uFoam * 1.15, foam);
+          float a = mix(0.5, 0.88, dF);
+          a = max(a, foam);
+          if (vDepth < -0.02) a = 0.0;
+          float dist = length(cameraPosition - vW);
+          col = mix(col, uFog, 1.0 - exp(-uFogD * uFogD * dist * dist));
+          gl_FragColor = vec4(col, a);
+        }
+      `,
+    }),
+  );
+  const waterMesh = new THREE.Mesh(waterGeo, brookMat);
+  waterMesh.renderOrder = 2;
+  group.add(waterMesh);
 
   const lilyGeo = trackGeo(
     new THREE.CylinderGeometry(0.46, 0.46, 0.04, 18, 1, false, 0.2, Math.PI * 1.85),
@@ -2602,7 +2773,7 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
   pondGroup.add(pondWater);
 
   // Decorative smooth rim rocks around pond bank + stepping stones
-  const pondRimGeo = trackGeo(new THREE.DodecahedronGeometry(0.55, 1));
+  const pondRimGeo = trackGeo(organicBlob(0.55, 3, 0.08, 8.8));
   pondRimGeo.scale(1.25, 0.65, 1.0);
   for (let i = 0; i < 18; i++) {
     const a = (i / 18) * Math.PI * 2;
@@ -2678,7 +2849,7 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
   group.add(pillarGroup);
 
   // Hoppable Scenic Rocks for medium/hard hidden baby bunnies
-  const hopRockGeo = trackGeo(new THREE.DodecahedronGeometry(1.0, 2));
+  const hopRockGeo = trackGeo(organicBlob(1.0, 3, 0.07, 7.7));
   for (const hr of HOP_ROCKS) {
     const mesh = new THREE.Mesh(hopRockGeo, materials.stone);
     const baseY = getTerrainHeight(hr.x, hr.z);
@@ -2692,7 +2863,7 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
   // Dedicated Baby Hiding Bushes (lush leafy ring with bright berries + rustle animation!)
   const hidingBushMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x3b8e4c, roughness: 0.88 }));
   const hidingBerryMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe64566, roughness: 0.4 }));
-  const hidingLeafGeo = trackGeo(new THREE.IcosahedronGeometry(0.58, 2));
+  const hidingLeafGeo = trackGeo(organicBlob(0.58, 4, 0.1, 6.1));
   const hidingBerryGeo = trackGeo(new THREE.SphereGeometry(0.085, 8, 6));
   const hidingBushActors: Array<{
     group: THREE.Group;
@@ -2783,7 +2954,7 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
     wg.rotation.y = wf.rotation;
 
     // Rocky arched bluff framing the secret alcove behind the waterfall curtain
-    const rockGeo = trackGeo(new THREE.DodecahedronGeometry(1.9, 2));
+    const rockGeo = trackGeo(organicBlob(1.9, 3, 0.07, 9.9));
     const leftPillar = new THREE.Mesh(rockGeo, materials.stone);
     leftPillar.scale.set(0.95, 1.9, 1.15);
     leftPillar.position.set(-2.35, 2.3, 0.25);
@@ -3822,11 +3993,11 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
   if (oakTrees.length > 0) {
     const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.3, 0.5, 2.8, 12));
     trunkGeo.translate(0, 1.4, 0);
-    const crownMainGeo = trackGeo(new THREE.IcosahedronGeometry(1.98, 2));
+    const crownMainGeo = trackGeo(organicBlob(1.98, 4, 0.09, 1.3));
     crownMainGeo.translate(0, 3.65, 0);
-    const crownSideGeo = trackGeo(new THREE.IcosahedronGeometry(1.32, 2));
+    const crownSideGeo = trackGeo(organicBlob(1.32, 4, 0.1, 2.7));
     crownSideGeo.translate(0.95, 3.1, 0.58);
-    const crownTopGeo = trackGeo(new THREE.IcosahedronGeometry(1.25, 2));
+    const crownTopGeo = trackGeo(organicBlob(1.25, 4, 0.1, 4.1));
     crownTopGeo.translate(-0.75, 4.15, -0.45);
 
     const oakCrownMat = trackMat(
@@ -3930,7 +4101,7 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
   const shrubBaseYs = new Float32Array(WORLD_LAYOUT.shrubs.length);
 
   if (WORLD_LAYOUT.shrubs.length > 0) {
-    const shrubGeo = trackGeo(new THREE.IcosahedronGeometry(0.7, 2));
+    const shrubGeo = trackGeo(organicBlob(0.7, 4, 0.1, 5.2));
     shrubGeo.scale(1.22, 0.86, 1.18);
     shrubGeo.translate(0, 0.42, 0);
     const shrubMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0 }));
@@ -3956,7 +4127,7 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
   }
 
   if (WORLD_LAYOUT.rocks.length > 0) {
-    const rockGeo = trackGeo(new THREE.DodecahedronGeometry(0.95, 2));
+    const rockGeo = trackGeo(organicBlob(0.95, 3, 0.07, 3.3));
     rockGeo.scale(1.15, 0.72, 1.0);
     const rocksMesh = new THREE.InstancedMesh(
       rockGeo,
@@ -4025,16 +4196,55 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
   // ---------------------------------------------------------------------------
   // 7. Wind-Swaying Grass Tufts + Real Multi-Petal Daisies & Buttercups
   // ---------------------------------------------------------------------------
-  const grassBladeGeo = trackGeo(new THREE.ConeGeometry(0.08, 0.44, 5));
-  grassBladeGeo.translate(0, 0.22, 0);
+  // A soft tuft of curved, tapered blades with a dark-base-to-sunlit-tip gradient
+  const grassBladeGeo = (() => {
+    const pos: number[] = [];
+    const col: number[] = [];
+    const nor: number[] = [];
+    const idx: number[] = [];
+    const segN = 4;
+    const bladeCount = 4;
+    for (let b = 0; b < bladeCount; b++) {
+      const ang = b * 1.57 + (b % 2) * 0.4;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      const ox = Math.cos(b * 2.4) * 0.05;
+      const oz = Math.sin(b * 2.4) * 0.05;
+      const hgt = 0.44 * (0.78 + (b % 3) * 0.14);
+      const lean = 0.12 + (b % 2) * 0.06;
+      const start = pos.length / 3;
+      for (let k = 0; k <= segN; k++) {
+        const t = k / segN;
+        const w = 0.05 * (1 - t * 0.88);
+        const bend = t * t * lean;
+        for (const side of [-1, 1]) {
+          const lx = side * w;
+          pos.push(ox + lx * ca + bend * sa, t * hgt, oz - lx * sa + bend * ca);
+          nor.push(0, 1, 0);
+          const g = 0.55 + Math.pow(t, 0.8) * 0.7;
+          col.push(g * 0.97, g, g * 0.9);
+        }
+      }
+      for (let k = 0; k < segN; k++) {
+        const a0 = start + k * 2;
+        idx.push(a0, a0 + 1, a0 + 2, a0 + 1, a0 + 3, a0 + 2);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    return trackGeo(g);
+  })();
   const grassBladeMat = trackMat(
-    new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0 }),
+    new THREE.MeshStandardMaterial({ roughness: 0.86, metalness: 0, vertexColors: true, side: THREE.DoubleSide }),
   );
   applyPlantBend(grassBladeMat, 0.44, 0.12);
-  const maxGrass = 2200;
+  const maxGrass = 5200;
   const grassInst = new THREE.InstancedMesh(grassBladeGeo, grassBladeMat, maxGrass);
   let gPlaced = 0;
-  for (let i = 0; i < 4200 && gPlaced < maxGrass; i++) {
+  for (let i = 0; i < 11000 && gPlaced < maxGrass; i++) {
     const gx = Math.sin(i * 41.37 + 0.5) * 124;
     const gz = Math.cos(i * 93.19 + 1.1) * 124;
     if (getPathFactor(gx, gz) > 0.22 || getStreamDepth(gx, gz) > 0.05) continue;
@@ -4064,7 +4274,73 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
   grassInst.instanceMatrix.needsUpdate = true;
   if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
   grassInst.computeBoundingSphere();
+  grassInst.receiveShadow = true;
   group.add(grassInst);
+
+  // Lush near-field grass carpet that regrows around the bunny as it moves.
+  // Tuft positions are hashed to a fixed world grid, so the meadow never shimmers.
+  const nearGrassMax = 18000;
+  const nearGrassRadius = 30;
+  const nearCell = 0.46;
+  const nearGrass = new THREE.InstancedMesh(grassBladeGeo, grassBladeMat, nearGrassMax);
+  nearGrass.frustumCulled = false;
+  nearGrass.receiveShadow = true;
+  nearGrass.count = 0;
+  group.add(nearGrass);
+  const nearCenter = new THREE.Vector2(1e9, 1e9);
+  const nearDummy = new THREE.Object3D();
+  const nearCol = new THREE.Color();
+  const cellHash = (ix: number, iz: number, k: number) => {
+    const v = Math.sin(ix * 127.1 + iz * 311.7 + k * 74.7) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  const regionGrassHex: Record<string, number> = {
+    woods: 0x3f7448,
+    meadows: 0x86cc52,
+    orchard: 0x78c866,
+    ridge: 0x66a882,
+    village: 0x72bc58,
+  };
+  const rebuildNearGrass = (px: number, pz: number) => {
+    nearCenter.set(px, pz);
+    if (Math.abs(px) > WORLD_MESH_SIZE / 2 - 2 || Math.abs(pz) > WORLD_MESH_SIZE / 2 - 2) {
+      nearGrass.count = 0;
+      return;
+    }
+    let n = 0;
+    const r2 = nearGrassRadius * nearGrassRadius;
+    const i0 = Math.floor((px - nearGrassRadius) / nearCell);
+    const i1 = Math.floor((px + nearGrassRadius) / nearCell);
+    const k0 = Math.floor((pz - nearGrassRadius) / nearCell);
+    const k1 = Math.floor((pz + nearGrassRadius) / nearCell);
+    for (let ix = i0; ix <= i1 && n < nearGrassMax; ix++) {
+      for (let iz = k0; iz <= k1 && n < nearGrassMax; iz++) {
+        const gx = (ix + cellHash(ix, iz, 1)) * nearCell;
+        const gz = (iz + cellHash(ix, iz, 2)) * nearCell;
+        const dx = gx - px;
+        const dz = gz - pz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > r2) continue;
+        // thin out gently toward the edge of the ring so it fades into the far grass
+        if (d2 > r2 * 0.55 && cellHash(ix, iz, 3) > 1 - (r2 - d2) / (r2 * 0.45)) continue;
+        if (getPathFactor(gx, gz) > 0.2 || getStreamDepth(gx, gz) > 0.04) continue;
+        const nearBank = getStreamDepth(gx + 1.4, gz) > 0 || getStreamDepth(gx - 1.4, gz) > 0;
+        const s = (0.4 + cellHash(ix, iz, 4) * 0.42) * (nearBank ? 1.4 : 1);
+        nearDummy.position.set(gx, getTerrainHeight(gx, gz) - 0.02, gz);
+        nearDummy.rotation.set((cellHash(ix, iz, 5) - 0.5) * 0.2, cellHash(ix, iz, 6) * 6.283, 0);
+        nearDummy.scale.set(s, s * (0.8 + cellHash(ix, iz, 7) * 0.45), s);
+        nearDummy.updateMatrix();
+        nearGrass.setMatrixAt(n, nearDummy.matrix);
+        nearCol.setHex(regionGrassHex[getRegionAt(gx, gz).id] ?? 0x72bc58);
+        nearCol.offsetHSL((cellHash(ix, iz, 8) - 0.5) * 0.03, 0, (cellHash(ix, iz, 9) - 0.5) * 0.1);
+        nearGrass.setColorAt(n, nearCol);
+        n++;
+      }
+    }
+    nearGrass.count = n;
+    nearGrass.instanceMatrix.needsUpdate = true;
+    if (nearGrass.instanceColor) nearGrass.instanceColor.needsUpdate = true;
+  };
 
   const petalParts: THREE.BufferGeometry[] = [];
   for (let p = 0; p < 6; p++) {
@@ -4105,8 +4381,8 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
   });
   const flowerStemGeo = trackGeo(mergeCleanGeos(stemGeoParts));
 
-  const daisyCount = 420;
-  const buttercupCount = 340;
+  const daisyCount = 1400;
+  const buttercupCount = 1200;
 
   const daisyPetalMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xfffaf2, roughness: 0.55 }));
   const daisyCenterMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffca3a, roughness: 0.5 }));
@@ -4126,7 +4402,7 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
 
   let dPlaced = 0;
   let bPlaced = 0;
-  for (let i = 0; i < 2000 && (dPlaced < daisyCount || bPlaced < buttercupCount); i++) {
+  for (let i = 0; i < 7000 && (dPlaced < daisyCount || bPlaced < buttercupCount); i++) {
     const fx = Math.sin(i * 12.9898) * 116;
     const fz = Math.cos(i * 78.233) * 116;
     if (getPathFactor(fx, fz) > 0.3 || getStreamDepth(fx, fz) > 0.05) continue;
@@ -4432,6 +4708,9 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
     uCamPos.value.copy(camPos);
     uPlayerPos.value.copy(playerPos);
     uTime.value = time;
+    if (Math.hypot(playerPos.x - nearCenter.x, playerPos.z - nearCenter.y) > 5) {
+      rebuildNearGrass(playerPos.x, playerPos.z);
+    }
   };
 
   const update: WorldEnvironment['update'] = (time, dt, playerSpeed = 0, onBushRustle) => {

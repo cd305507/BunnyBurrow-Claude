@@ -9,6 +9,8 @@ export interface ProceduralMaterialSet {
   thatchWarm: THREE.MeshStandardMaterial;
   furTex: THREE.CanvasTexture;
   grassTurfMap: THREE.CanvasTexture;
+  dirtMap: THREE.CanvasTexture;
+  cobbleMap: THREE.CanvasTexture;
   terrainBumpMap: THREE.CanvasTexture;
   particleSprite: THREE.CanvasTexture;
   water: THREE.MeshPhysicalMaterial;
@@ -322,50 +324,40 @@ export function createProceduralMaterials(
   const grassTurfMap = makeCanvasTexture(
     512,
     (ctx, s) => {
-      ctx.fillStyle = '#d8eac4';
+      // Pale base so the per-region vertex tints still lead; thousands of fine
+      // blade strokes and sunlit flecks give the turf a hand-painted, lush feel.
+      let seed = 11;
+      const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      ctx.fillStyle = '#dcebc8';
       ctx.fillRect(0, 0, s, s);
-
-      for (let i = 0; i < 220; i++) {
-        const x = (i * 193) % s;
-        const y = (i * 317) % s;
-        const rad = 20 + (i % 34);
+      for (let i = 0; i < 260; i++) {
+        const x = rnd() * s, y = rnd() * s, rad = 14 + rnd() * 40;
         const grad = ctx.createRadialGradient(x, y, 2, x, y, rad);
-        grad.addColorStop(
-          0,
-          i % 2 === 0 ? 'rgba(170, 208, 138, 0.34)' : 'rgba(244, 248, 224, 0.22)',
-        );
-        grad.addColorStop(1, 'rgba(216, 234, 196, 0)');
+        grad.addColorStop(0, i % 2 ? 'rgba(160, 200, 128, 0.32)' : 'rgba(248, 250, 222, 0.26)');
+        grad.addColorStop(1, 'rgba(220, 235, 200, 0)');
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.arc(x, y, rad, 0, Math.PI * 2);
         ctx.fill();
       }
-
-      // Soft painterly grass strokes
+      const cols = ['rgba(120,168,90,0.55)', 'rgba(146,190,108,0.5)', 'rgba(176,212,128,0.45)', 'rgba(236,246,200,0.5)', 'rgba(104,150,80,0.5)', 'rgba(214,228,150,0.45)'];
       ctx.lineCap = 'round';
-      for (let i = 0; i < 640; i++) {
-        const x = (i * 97 + (i % 7) * 19) % s;
-        const y = (i * 179 + (i % 5) * 23) % s;
-        const len = 8 + (i % 10);
-        const tilt = ((i % 9) - 4) * 1.4;
-        ctx.strokeStyle =
-          i % 3 === 0 ? 'rgba(138, 184, 108, 0.42)' : 'rgba(248, 250, 226, 0.28)';
-        ctx.lineWidth = 2.1;
+      for (let i = 0; i < 9000; i++) {
+        const x = rnd() * s, y = rnd() * s, l = 3 + rnd() * 7, t = (rnd() - 0.5) * 1.1;
+        ctx.strokeStyle = cols[(rnd() * cols.length) | 0];
+        ctx.lineWidth = 0.8 + rnd() * 1.3;
         ctx.beginPath();
         ctx.moveTo(x, y);
-        ctx.quadraticCurveTo(x + tilt * 0.5, y - len * 0.5, x + tilt, y - len);
+        ctx.lineTo(x + Math.sin(t) * l, y - Math.cos(t) * l);
         ctx.stroke();
       }
-
-      // Subtle tiny ground clover leaflets for organic foreground richness
-      for (let i = 0; i < 70; i++) {
-        const cx = (i * 163 + 29) % s;
-        const cy = (i * 271 + 41) % s;
-        ctx.fillStyle = 'rgba(116, 168, 92, 0.32)';
+      for (let i = 0; i < 90; i++) {
+        const cx = rnd() * s, cy = rnd() * s;
+        ctx.fillStyle = 'rgba(110, 160, 86, 0.38)';
         for (let l = 0; l < 3; l++) {
-          const a = (l * Math.PI * 2) / 3 + i;
+          const ang = (l * Math.PI * 2) / 3 + i;
           ctx.beginPath();
-          ctx.arc(cx + Math.cos(a) * 4, cy + Math.sin(a) * 4, 3.2, 0, Math.PI * 2);
+          ctx.arc(cx + Math.cos(ang) * 4, cy + Math.sin(ang) * 4, 3.2, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -374,6 +366,60 @@ export function createProceduralMaterials(
     maxAnisotropy,
   );
   textures.push(grassTurfMap);
+
+  // Warm worn dirt with pebbles (paths, brook banks & bed)
+  const dirtMap = makeCanvasTexture(
+    512,
+    (ctx, s) => {
+      let seed = 23;
+      const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      const blot = (n: number, cols: string[], r0: number, r1: number, alpha: number) => {
+        ctx.globalAlpha = alpha;
+        for (let i = 0; i < n; i++) {
+          ctx.fillStyle = cols[(rnd() * cols.length) | 0];
+          ctx.beginPath();
+          ctx.ellipse(rnd() * s, rnd() * s, r0 + rnd() * (r1 - r0), (r0 + rnd() * (r1 - r0)) * (0.6 + rnd() * 0.4), rnd() * 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      };
+      ctx.fillStyle = '#cca56d';
+      ctx.fillRect(0, 0, s, s);
+      blot(160, ['#bc9259', '#dbb880', '#c69c64'], 15, 45, 0.4);
+      blot(1400, ['#a98552', '#e3c592', '#b8925f', '#8f7148'], 1, 3.5, 0.8);
+      blot(90, ['#9d9488', '#b5ab9c', '#857c72'], 3, 7, 0.9);
+    },
+    34,
+    maxAnisotropy,
+  );
+  textures.push(dirtMap);
+
+  // Rounded cobblestones for the village square
+  const cobbleMap = makeCanvasTexture(
+    512,
+    (ctx, s) => {
+      let seed = 31;
+      const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      ctx.fillStyle = '#8a7f70';
+      ctx.fillRect(0, 0, s, s);
+      const n = 14, cell = s / n;
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+        const v = 172 + ((rnd() - 0.5) * 30) | 0;
+        ctx.fillStyle = `rgb(${v},${v - 10},${v - 26})`;
+        ctx.beginPath();
+        ctx.ellipse((x + (y % 2) * 0.5) * cell + (rnd() - 0.5) * 4, (y + 0.5) * cell, cell * 0.44, cell * 0.4, rnd(), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.12)';
+        ctx.beginPath();
+        ctx.ellipse((x + (y % 2) * 0.5) * cell - 3, (y + 0.5) * cell - 4, cell * 0.22, cell * 0.14, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+    40,
+    maxAnisotropy,
+  );
+  textures.push(cobbleMap);
+
 
   // Subtle organic bump map for smooth turf & path relief
   const terrainBumpMap = makeCanvasTexture(
@@ -518,6 +564,8 @@ export function createProceduralMaterials(
     thatchWarm,
     furTex,
     grassTurfMap,
+    dirtMap,
+    cobbleMap,
     terrainBumpMap,
     particleSprite,
     water,
