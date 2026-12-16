@@ -45,6 +45,7 @@ export interface WorldEnvironment {
   setActiveTrial: (courseId: string | null, collectedMask: number) => void;
   setCompletedQuests: (completedQuests: string[]) => void;
   updateShaderUniforms: (camPos: THREE.Vector3, playerPos: THREE.Vector3, time: number) => void;
+  setGrassSway: (enabled: boolean) => void;
   update: (
     time: number,
     dt: number,
@@ -121,16 +122,19 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
   const uCamPos = { value: new THREE.Vector3() };
   const uPlayerPos = { value: new THREE.Vector3() };
   const uBendPos = { value: new THREE.Vector4(0, -100, 0, 1) };
+  const uWind = { value: 1 }; // graphics toggle: 0 freezes grass & flower sway
 
   const applyPlantBend = (mat: THREE.MeshStandardMaterial, heightScale: number, swayAmp = 0.08) => {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = uTime;
       shader.uniforms.uBendPos = uBendPos;
+      shader.uniforms.uWind = uWind;
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
           `#include <common>
           uniform float uTime;
+          uniform float uWind;
           uniform vec4 uBendPos;`,
         )
         .replace(
@@ -142,9 +146,10 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
           #else
             vec3 instPos = vec3(0.0);
           #endif
-          float gust = sin(uTime * 2.1 + instPos.x * 0.22 + instPos.z * 0.18) * ${swayAmp.toFixed(3)};
+          float gustWave = sin(uTime * 0.6 + instPos.x * 0.05 + instPos.z * 0.04) * 0.5 + 0.75;
+          float gust = (sin(uTime * 2.1 + instPos.x * 0.22 + instPos.z * 0.18) + 0.35 * sin(uTime * 3.4 + instPos.x * 0.7)) * ${swayAmp.toFixed(3)} * gustWave * uWind;
           transformed.x += gust * hFrac;
-          transformed.z += cos(uTime * 1.7 + instPos.z * 0.25) * ${(swayAmp * 0.55).toFixed(3)} * hFrac;
+          transformed.z += cos(uTime * 1.7 + instPos.z * 0.25) * ${(swayAmp * 0.55).toFixed(3)} * hFrac * uWind;
           vec2 toPlant = instPos.xz - uBendPos.xz;
           float pDist = length(toPlant);
           float yDiff = abs(instPos.y - uBendPos.y);
@@ -218,27 +223,40 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
       fog: false,
       uniforms: {
         uSunDir: { value: new THREE.Vector3(35, 52, 28).normalize() },
+        uTime,
+        uTop: { value: new THREE.Color('#6fa8e0') },
+        uMid: { value: new THREE.Color('#a9d0ef') },
+        uHor: { value: new THREE.Color('#f3ecd8') },
+        uSunCol: { value: new THREE.Color('#fff2d0') },
       },
       vertexShader: `
         varying vec3 vWorldDir;
         void main() {
           vWorldDir = normalize(position);
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          gl_Position = p.xyww;
         }
       `,
       fragmentShader: `
-        uniform vec3 uSunDir;
+        uniform vec3 uSunDir, uTop, uMid, uHor, uSunCol;
+        uniform float uTime;
         varying vec3 vWorldDir;
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float vnoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p *= 2.03; a *= 0.5; } return s; }
         void main() {
-          float h = clamp(vWorldDir.y, 0.0, 1.0);
-          vec3 horizon = vec3(0.87, 0.94, 0.94);
-          vec3 midSky = vec3(0.56, 0.83, 0.97);
-          vec3 zenith = vec3(0.30, 0.64, 0.91);
-          vec3 col = mix(horizon, midSky, smoothstep(0.0, 0.28, h));
-          col = mix(col, zenith, smoothstep(0.25, 0.85, h));
-          float sunDot = max(dot(normalize(vWorldDir), uSunDir), 0.0);
-          col += vec3(1.0, 0.94, 0.78) * pow(sunDot, 18.0) * 0.48;
-          col += vec3(1.0, 0.98, 0.90) * smoothstep(0.995, 0.999, sunDot) * 0.92;
+          vec3 d = normalize(vWorldDir);
+          float h = d.y;
+          vec3 col = mix(uHor, uMid, smoothstep(-0.02, 0.22, h));
+          col = mix(col, uTop, smoothstep(0.18, 0.8, h));
+          float sunDot = max(dot(d, uSunDir), 0.0);
+          col += uSunCol * (pow(sunDot, 900.0) * 8.0 + pow(sunDot, 18.0) * 0.35 + pow(sunDot, 3.0) * 0.08);
+          vec2 cp = d.xz / (h + 0.18) * 1.3 + vec2(uTime * 0.006, 0.0);
+          float c = smoothstep(0.52, 0.78, fbm(cp)) * smoothstep(0.03, 0.3, h);
+          col = mix(col, vec3(1.0, 0.985, 0.96), c * 0.5);
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -253,11 +271,11 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
       color: 0xffffff,
       roughness: 0.96,
       metalness: 0,
-      emissive: 0xe3f2ff,
-      emissiveIntensity: 0.26,
+      emissive: 0xeef3ff,
+      emissiveIntensity: 0.5,
     }),
   );
-  const puffGeo = trackGeo(new THREE.SphereGeometry(2.9, 16, 12));
+  const puffGeo = trackGeo(new THREE.SphereGeometry(2.9, 28, 20));
   for (let i = 0; i < 16; i++) {
     const cg = new THREE.Group();
     const angle = (i / 16) * Math.PI * 2;
@@ -4732,6 +4750,9 @@ export function buildWorldEnvironment(materials: ProceduralMaterialSet): WorldEn
     setActiveTrial,
     setCompletedQuests,
     updateShaderUniforms,
+    setGrassSway: (enabled: boolean) => {
+      uWind.value = enabled ? 1 : 0;
+    },
     update,
     dispose: () => {
       disposableGeos.forEach((g) => g.dispose());

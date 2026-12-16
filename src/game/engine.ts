@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { bunnyAudio } from './audio';
 import { BabyKeepOutZone, createBabyBunnySystem } from './babyBunnies';
 import { createBunnyRig } from './bunnyModel';
@@ -216,7 +220,7 @@ export function mountBunnyburrowEngine(
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.96;
+  renderer.toneMappingExposure = 1.04;
   renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(
     container.clientWidth || window.innerWidth,
@@ -231,9 +235,9 @@ export function mountBunnyburrowEngine(
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const skyColor = new THREE.Color('#c8e8ec');
+  const skyColor = new THREE.Color('#d6e6ea');
   const indoorBgColor = new THREE.Color('#281e16');
-  const outdoorFog = new THREE.FogExp2('#c8e8ec', 0.0022);
+  const outdoorFog = new THREE.FogExp2('#d6e6ea', 0.0026);
   const indoorFog = new THREE.FogExp2('#281e16', 0.01);
   scene.background = skyColor;
   scene.fog = outdoorFog;
@@ -241,35 +245,36 @@ export function mountBunnyburrowEngine(
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
   const envRT = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
   scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.42;
+  scene.environmentIntensity = 0.32;
   pmremGenerator.dispose();
 
   // ---------------------------------------------------------------------------
   // 2. Crisp Three-Point Countryside Daylight Rig
   // ---------------------------------------------------------------------------
-  const hemiLight = new THREE.HemisphereLight(0xdff3ff, 0x5c7d48, 0.72);
+  // Sunny storybook light: sky-blue fill from above, warm grassy bounce from below
+  const hemiLight = new THREE.HemisphereLight(0xbcdcff, 0x7d9c45, 0.95);
   hemiLight.position.set(0, 60, 0);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight(0xfff0d4, 1.38);
+  const sunLight = new THREE.DirectionalLight(0xfff1d6, 2.35);
   sunLight.position.set(35, 52, 28);
   sunLight.castShadow = !isSoftwareGl;
   sunLight.shadow.mapSize.width = 2048;
   sunLight.shadow.mapSize.height = 2048;
-  sunLight.shadow.radius = 2.4;
+  sunLight.shadow.radius = 3;
   sunLight.shadow.camera.near = 5;
   sunLight.shadow.camera.far = 140;
-  const shadowSpan = 34;
+  const shadowSpan = 30;
   sunLight.shadow.camera.left = -shadowSpan;
   sunLight.shadow.camera.right = shadowSpan;
   sunLight.shadow.camera.top = shadowSpan;
   sunLight.shadow.camera.bottom = -shadowSpan;
-  sunLight.shadow.bias = -0.0005;
-  sunLight.shadow.normalBias = 0.025;
+  sunLight.shadow.bias = -0.0004;
+  sunLight.shadow.normalBias = 0.03;
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  const rimLight = new THREE.DirectionalLight(0xbbe3ff, 0.34);
+  const rimLight = new THREE.DirectionalLight(0xbbe3ff, 0.22);
   rimLight.position.set(-40, 24, -36);
   scene.add(rimLight);
 
@@ -281,6 +286,24 @@ export function mountBunnyburrowEngine(
   const aspect = initW / initH;
   const camera = new THREE.PerspectiveCamera(54, aspect, 0.15, 320);
 
+  // Post-processing: a subtle bloom so sun glints, lanterns and pollen softly glow.
+  // Skipped on software WebGL, where it would be too slow.
+  const composer = isSoftwareGl ? null : new EffectComposer(renderer);
+  let bloomPass: UnrealBloomPass | null = null;
+  if (composer) {
+    composer.setPixelRatio(renderer.getPixelRatio());
+    composer.setSize(initW, initH);
+    composer.addPass(new RenderPass(scene, camera));
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(initW, initH), 0.2, 0.5, 1.05);
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
+  }
+  const glowOn = () => saveState.settings.glowEnabled !== false;
+  const renderFrame = () => {
+    if (composer && glowOn()) composer.render();
+    else renderer.render(scene, camera);
+  };
+
   // ---------------------------------------------------------------------------
   // 4. World, Materials, Interiors, Bunny Rig & Collectibles
   // ---------------------------------------------------------------------------
@@ -288,6 +311,7 @@ export function mountBunnyburrowEngine(
   const materials = createProceduralMaterials(maxAniso, isSoftwareGl);
   const worldEnv = buildWorldEnvironment(materials);
   worldEnv.setCompletedQuests(saveState.completedQuests);
+  worldEnv.setGrassSway(saveState.settings.swayingGrassEnabled !== false);
   scene.add(worldEnv.group);
 
   const interiors = buildHouseInteriors(materials);
@@ -2920,6 +2944,7 @@ export function mountBunnyburrowEngine(
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
+    composer?.setSize(w, h);
   };
 
   const onContextLost = (e: Event) => {
@@ -4002,7 +4027,7 @@ export function mountBunnyburrowEngine(
     camera.lookAt(_camTarget);
     worldEnv.updateShaderUniforms(camera.position, _camTarget, elapsed);
 
-    renderer.render(scene, camera);
+    renderFrame();
 
     if (isSoftwareGl) {
       afterDraw(tick);
@@ -4108,6 +4133,7 @@ export function mountBunnyburrowEngine(
     setSettings: (settings) => {
       saveState.settings = { ...settings };
       bunnyAudio.updateSettings(settings);
+      worldEnv.setGrassSway(settings.swayingGrassEnabled !== false);
       persistProgress(false);
     },
     setVirtualMove: (x, y, sprint = false) => {
@@ -4321,6 +4347,7 @@ export function mountBunnyburrowEngine(
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
 
+      composer?.dispose();
       bunny.dispose();
       npcs.dispose();
       babyBunnies.dispose();

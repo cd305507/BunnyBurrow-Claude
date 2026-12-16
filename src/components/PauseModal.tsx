@@ -260,6 +260,40 @@ export function PauseModal({
             </button>
           </div>
 
+          <div className="flex items-center justify-between rounded-2xl border-2 border-[#dceee3] bg-white px-4 py-3">
+            <span className="text-xs font-extrabold">Soft Glow</span>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateSettings({ ...settings, glowEnabled: settings.glowEnabled === false })
+              }
+              className={`rounded-xl px-3.5 py-1 text-xs font-extrabold transition-colors ${
+                settings.glowEnabled !== false
+                  ? 'bg-[#2fb85d] text-white'
+                  : 'bg-[#e9f2ec] text-[#557562]'
+              }`}
+            >
+              {settings.glowEnabled !== false ? 'On' : 'Off'}
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between rounded-2xl border-2 border-[#dceee3] bg-white px-4 py-3">
+            <span className="text-xs font-extrabold">Swaying Grass</span>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateSettings({ ...settings, swayingGrassEnabled: settings.swayingGrassEnabled === false })
+              }
+              className={`rounded-xl px-3.5 py-1 text-xs font-extrabold transition-colors ${
+                settings.swayingGrassEnabled !== false
+                  ? 'bg-[#2fb85d] text-white'
+                  : 'bg-[#e9f2ec] text-[#557562]'
+              }`}
+            >
+              {settings.swayingGrassEnabled !== false ? 'On' : 'Off'}
+            </button>
+          </div>
+
           {/* Volume Slider */}
           <div className="rounded-2xl border-2 border-[#dceee3] bg-white px-4 py-3">
             <div className="flex items-center justify-between text-xs">

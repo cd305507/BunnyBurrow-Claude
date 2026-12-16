@@ -78,6 +78,8 @@ export interface GameSettings {
   mouseSensitivity: number; // 0.5 - 2.0
   invertY: boolean;
   controlScheme: ControlScheme;
+  glowEnabled?: boolean; // soft bloom on highlights (default on)
+  swayingGrassEnabled?: boolean; // wind sway on grass & flowers (default on)
 }
 
 export type CollectibleType =
