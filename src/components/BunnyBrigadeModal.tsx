@@ -8,6 +8,7 @@ import {
   SCARF_PALETTES,
 } from '../game/types';
 import { BABY_BUNNIES } from '../game/worldData';
+import { BrigadeScene, TRACK_HALF, createBrigadeScene } from './brigade/brigadeScene';
 
 const STAGE_CHAPTERS = [
   { name: 'Clover Brook Bridge', skyTop: '#72c5f0', skyMid: '#b6e6fb', bankTop: '#7cc65e', bankBot: '#529b3c' },
@@ -260,6 +261,8 @@ export function BunnyBrigadeModal({
   onClose,
 }: BunnyBrigadeModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stageElRef = useRef<HTMLDivElement | null>(null);
+  const sceneRef = useRef<BrigadeScene | null>(null);
   const startingSquad =
     2 + rescuedBabies.length + upgrades.recruits * 2 + (sunflowerBonus ? 1 : 0);
   const [pausedSnapshot, setPausedSnapshot] = useState<PausedBrigadeRun | null>(() =>
@@ -675,7 +678,29 @@ export function BunnyBrigadeModal({
     targetURef.current = Math.max(-0.74, Math.min(0.74, mappedU));
   }, []);
 
-  // Main High-DPI Canvas Render & Simulation Loop
+  // Full-screen 3D renderer (drawing only — gameplay stays in the loop below)
+  useEffect(() => {
+    const el = stageElRef.current;
+    if (!el) return;
+    const lowPower =
+      window.matchMedia?.('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 600;
+    let sc: BrigadeScene | null = null;
+    try {
+      sc = createBrigadeScene(el, { lowPower });
+    } catch {
+      sc = null;
+    }
+    sceneRef.current = sc;
+    const ro = new ResizeObserver(() => sc?.resize());
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      sceneRef.current = null;
+      sc?.dispose();
+    };
+  }, []);
+
+  // Main Simulation Loop (+ overlay drawing for badges, sparkles & floating text)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -685,8 +710,34 @@ export function BunnyBrigadeModal({
     const lowPowerDevice =
       window.matchMedia?.('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 600;
     const dpr = Math.min(window.devicePixelRatio || 1, lowPowerDevice ? 1.35 : 2);
-    canvas.width = Math.round(LOGICAL_W * dpr);
-    canvas.height = Math.round(LOGICAL_H * dpr);
+    const fitOverlay = () => {
+      const w = Math.round(canvas.clientWidth * dpr);
+      const h = Math.round(canvas.clientHeight * dpr);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+    };
+    fitOverlay();
+    // logical (old 2D bridge) coords -> 3D anchor, so effects spawned by the
+    // simulation appear exactly where things are in the 3D scene
+    const anchors = new WeakMap<object, { X: number; Z: number; H: number }>();
+    const anchorFor = (o: object, x0: number, y0: number, height: number) => {
+      let a = anchors.get(o);
+      if (!a) {
+        const t = Math.max(0, Math.min(1.15, (y0 - HORIZON_Y) / (BOTTOM_Y - HORIZON_Y)));
+        const zz = Math.pow(t, 1 / 1.48);
+        const halfW = 54 + (192 - 54) * t;
+        const uu = (x0 - LOGICAL_W * 0.5) / halfW;
+        const w = sceneRef.current?.toWorld(uu, zz, PLAYER_Z) ?? { x: 0, z: 0 };
+        a = { X: w.x, Z: w.z, H: halfW };
+        anchors.set(o, a);
+      }
+      const pr = sceneRef.current?.project(a.X, height, a.Z);
+      if (!pr) return null;
+      const k = Math.min(2.4, pr.ppm / (a.H / TRACK_HALF));
+      return { x: pr.x, y: pr.y, k };
+    };
 
     let rafId = 0;
     let lastTs = performance.now();
@@ -2106,86 +2157,111 @@ export function BunnyBrigadeModal({
         scrollRef.current += dt * 0.16;
       }
 
-      // --- DRAW FRAME ---
+      // --- DRAW FRAME (3D scene mirrors the simulation; nothing below changes gameplay) ---
+      const sc3 = sceneRef.current;
+      if (sc3) {
+        sc3.render({
+          time: timeSec,
+          dt,
+          scroll: scrollRef.current,
+          herdU: herdURef.current,
+          playerZ: PLAYER_Z,
+          members: membersRef.current,
+          gates: gatesRef.current.map((g) => ({ ...g, sway: getGateSwayOffset(g, timeSec) })),
+          enemies: enemiesRef.current,
+          shots: shotsRef.current,
+          shake: shakeRef.current,
+          chapter: (stageRef.current - 1) % STAGE_CHAPTERS.length,
+          running: phase === 'playing',
+        });
+      }
+      fitOverlay();
+      const cw = canvas.clientWidth;
+      const ch = canvas.clientHeight;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cw, ch);
+
+      // Gnome health badges: number above a slim red bar, floating over each head
+      if (sc3) {
+        for (const e of enemiesRef.current) {
+          if (e.defeated) continue;
+          const w = sc3.toWorld(e.u, e.z, PLAYER_Z);
+          const pr = sc3.project(w.x, sc3.enemyHeadHeight(e.kind) + 0.25, w.z);
+          if (!pr || pr.y < 0 || pr.y > ch) continue;
+          const k = Math.max(0.55, Math.min(1.5, pr.ppm / 46));
+          const bw = (e.kind === 'badger' ? 96 : 52) * k;
+          const bh = 7 * k;
+          const ratio = Math.max(0, Math.min(1, e.hp / e.maxHp));
+          ctx.fillStyle = 'rgba(40,16,12,0.55)';
+          ctx.beginPath();
+          ctx.roundRect(pr.x - bw / 2, pr.y, bw, bh, bh / 2);
+          ctx.fill();
+          ctx.fillStyle = '#ef3b45';
+          ctx.beginPath();
+          ctx.roundRect(pr.x - bw / 2, pr.y, Math.max(bh, bw * ratio), bh, bh / 2);
+          ctx.fill();
+          ctx.font = `900 ${Math.round(15 * k)}px "Fredoka", "Outfit", "Nunito", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'bottom';
+          ctx.lineWidth = 3.5 * k;
+          ctx.strokeStyle = 'rgba(40,20,10,0.85)';
+          const hpText = Math.ceil(e.hp).toLocaleString();
+          ctx.strokeText(hpText, pr.x, pr.y - 2 * k);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(hpText, pr.x, pr.y - 2 * k);
+        }
+      }
+
+      // Hit sparkles, rings & dust (spawned by the simulation)
       ctx.save();
-      ctx.scale(dpr, dpr);
-      if (shakeRef.current > 0) {
-        const mag = shakeRef.current * 9;
-        ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
-      }
-
-      drawSceneryAndBridge(timeSec, scrollRef.current);
-
-      // Depth-sorted entities (gates + enemies) far-to-near
-      type Drawable = { z: number; render: () => void };
-      const drawables: Drawable[] = [];
-      for (const g of gatesRef.current) {
-        if (!g.leftTriggered || !g.rightTriggered) {
-          drawables.push({ z: g.z, render: () => drawGate(g, timeSec) });
-        }
-      }
-      for (const e of enemiesRef.current) {
-        if (!e.defeated) {
-          drawables.push({ z: e.z, render: () => drawEnemy(e, timeSec) });
-        }
-      }
-      drawables.sort((a, b) => a.z - b.z);
-      for (const d of drawables) d.render();
-
-      // Flying carrots
-      for (const s of shotsRef.current) drawCarrotShot(s);
-
-      // Player Bunny Herd
-      drawHerd(timeSec);
-
-      // Particles
       for (const pt of particlesRef.current) {
+        const ox = pt.x - pt.vx * pt.age;
+        const oy = pt.y - pt.vy * pt.age;
+        const an = anchorFor(pt, ox, oy, 1.0);
+        if (!an) continue;
+        const px = an.x + (pt.x - ox) * an.k;
+        const py = an.y + (pt.y - oy) * an.k;
         const alpha = Math.max(0, 1 - pt.age / pt.maxAge);
-        ctx.save();
         ctx.globalAlpha = alpha;
+        ctx.globalCompositeOperation = pt.kind === 'spark' ? 'lighter' : 'source-over';
         if (pt.kind === 'ring') {
           ctx.strokeStyle = pt.color;
-          ctx.lineWidth = 3;
+          ctx.lineWidth = 3 * an.k;
           ctx.beginPath();
-          ctx.arc(pt.x, pt.y, pt.size + (pt.age / pt.maxAge) * 28, 0, Math.PI * 2);
+          ctx.arc(px, py, (pt.size + (pt.age / pt.maxAge) * 28) * an.k, 0, Math.PI * 2);
           ctx.stroke();
         } else {
           ctx.fillStyle = pt.color;
           ctx.beginPath();
-          ctx.arc(pt.x, pt.y, pt.size * alpha, 0, Math.PI * 2);
+          ctx.arc(px, py, Math.max(0.5, pt.size * alpha * an.k), 0, Math.PI * 2);
           ctx.fill();
         }
-        ctx.restore();
       }
+      ctx.restore();
 
-      // Floating damage/bonus texts
+      // Floating pop-ups ("+5 BUNNIES!", damage numbers): glowing, dimensional text
       for (const fl of floatsRef.current) {
+        const an = anchorFor(fl, fl.x, fl.y, 1.4);
+        if (!an) continue;
         const alpha = Math.max(0, 1 - fl.age / fl.maxAge);
+        const size = Math.round(20 * fl.scale * Math.max(0.8, Math.min(1.8, an.k)));
         ctx.save();
         ctx.globalAlpha = alpha;
-        ctx.font = `900 ${Math.round(18 * fl.scale)}px "Fredoka", "Nunito", sans-serif`;
+        ctx.font = `900 ${size}px "Fredoka", "Outfit", "Nunito", sans-serif`;
         ctx.textAlign = 'center';
-        ctx.strokeStyle = 'rgba(34, 20, 10, 0.85)';
-        ctx.lineWidth = 3.5;
-        ctx.strokeText(fl.text, fl.x, fl.y);
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+        const ty = an.y - fl.age * 70;
+        ctx.lineWidth = size * 0.28;
+        ctx.strokeStyle = 'rgba(60,30,6,0.9)';
+        ctx.strokeText(fl.text, an.x, ty + size * 0.08);
+        ctx.lineWidth = size * 0.14;
+        ctx.strokeStyle = 'rgba(255,240,190,0.95)';
+        ctx.strokeText(fl.text, an.x, ty);
         ctx.fillStyle = fl.color;
-        ctx.fillText(fl.text, fl.x, fl.y);
+        ctx.fillText(fl.text, an.x, ty);
         ctx.restore();
       }
-
-      // Subtle steering cue at bottom of bridge during play
-      if (phase === 'playing') {
-        ctx.save();
-        ctx.fillStyle = 'rgba(255, 252, 240, 0.86)';
-        ctx.font = '800 12px "Nunito", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.shadowColor = 'rgba(32, 18, 6, 0.7)';
-        ctx.shadowBlur = lowPowerDevice ? 0 : 4;
-        ctx.fillText('←  MOVE MOUSE, SWIPE, OR A / D TO STEER HERD  →', LOGICAL_W * 0.5, LOGICAL_H - 14);
-        ctx.restore();
-      }
-
-      ctx.restore();
     };
 
     rafId = requestAnimationFrame(tick);
@@ -2193,63 +2269,10 @@ export function BunnyBrigadeModal({
   }, [onFinishRun, phase, playerAppearance, showBanner, syncVisualMembers]);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#18291d]/75 p-2 sm:p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) handleCloseWithSave();
-      }}
-    >
-      <div className="relative flex max-h-[94vh] w-full max-w-[500px] flex-col overflow-hidden rounded-[28px] border-[4px] border-[#7c4d26] bg-[#9d6739] shadow-[0_24px_60px_rgba(12,24,14,0.65)]">
-        {/* Wood-carved Top Title Banner */}
-        <div className="relative flex items-center justify-center border-b-[3px] border-[#6b401e] bg-gradient-to-b from-[#bd8249] via-[#a36935] to-[#875326] px-4 py-2.5">
-          {phase === 'playing' && (
-            <button
-              type="button"
-              onClick={pauseRun}
-              aria-label="Pause Bunny Brigade"
-              title="Pause run (P)"
-              className="absolute left-3 flex h-8 items-center gap-1 rounded-full border-2 border-[#f2cfa0] bg-[#75431c] px-2.5 text-xs font-extrabold text-[#fff6e2] transition hover:bg-[#8e5325]"
-            >
-              <Pause className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Pause</span>
-            </button>
-          )}
-          <div className="rounded-xl border-2 border-[#f2d09c]/60 bg-[#7a4820]/70 px-4 py-1 shadow-inner">
-            <h2 className="font-display text-center text-base font-extrabold tracking-wide text-[#fff7e4] drop-shadow-[0_2px_2px_rgba(48,24,8,0.85)] sm:text-lg">
-              MINI-GAME: BUNNY BRIGADE
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={handleCloseWithSave}
-            aria-label="Close Bunny Brigade"
-            title={phase === 'playing' ? 'Save progress & leave' : 'Close Bunny Brigade'}
-            className="absolute right-3 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#f2cfa0] bg-[#75431c] text-[#fff6e2] transition hover:bg-[#8e5325]"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        {/* Crisp Bridge HUD Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#4a311e] px-3.5 py-2 text-xs font-extrabold text-[#fff8e6]">
-          <div className="flex items-center gap-1.5 rounded-full border border-[#8e633b] bg-[#362214] px-2.5 py-1">
-            <span>🥕</span>
-            <span className="tabular-nums">{carrotsEarned.toLocaleString()}</span>
-          </div>
-          <div className="flex items-center gap-1.5 rounded-full border border-[#f2c47d]/60 bg-[#362214] px-3 py-1">
-            <Users className="h-3.5 w-3.5 text-[#7de5ff]" />
-            <span>
-              STAGE {stageNum} ({getStageDifficultyLabel(stageNum)}) · SQUAD: {squadCount}
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5 rounded-full border border-[#8e633b] bg-[#362214] px-2.5 py-1">
-            <Sparkles className="h-3.5 w-3.5 text-[#ffd54f]" />
-            <span className="tabular-nums">{xpEarned.toLocaleString()} XP</span>
-          </div>
-        </div>
-
+    <div className="fixed inset-0 z-50 overflow-hidden bg-[#9fd0ee]">
+      <div className="absolute inset-0">
         {/* Interactive Bridge Canvas Stage */}
-        <div className="relative flex flex-1 items-center justify-center overflow-hidden bg-[#6ec4ec]">
+        <div ref={stageElRef} className="absolute inset-0 overflow-hidden">
           <canvas
             ref={canvasRef}
             onPointerDown={(e) => {
@@ -2287,20 +2310,117 @@ export function BunnyBrigadeModal({
             onPointerLeave={(e) => {
               if (e.pointerType === 'mouse' && !dragRef.current) pointerActiveRef.current = false;
             }}
-            className="block h-full max-h-[66vh] w-full cursor-ew-resize touch-none object-contain"
-            style={{ aspectRatio: `${LOGICAL_W} / ${LOGICAL_H}` }}
+            className="absolute inset-0 z-[1] block h-full w-full cursor-ew-resize touch-none"
           />
+
+          {/* Floating frosted-glass HUD (Switch-style) */}
+          <div
+            className="pointer-events-none absolute inset-x-0 top-0 z-[2] flex items-start justify-between gap-2 px-3 sm:px-5"
+            style={{ paddingTop: 'max(12px, env(safe-area-inset-top))' }}
+          >
+            <div className="pointer-events-auto flex shrink-0 flex-col items-start gap-2">
+              {phase === 'playing' ? (
+                <button
+                  type="button"
+                  onClick={pauseRun}
+                  aria-label="Pause Bunny Brigade"
+                  title="Pause run (P)"
+                  className="flex h-10 items-center gap-1.5 rounded-full border border-white/70 bg-white/55 px-4 font-display text-sm font-extrabold text-[#4a2e16] shadow-[0_6px_20px_rgba(60,40,20,0.18)] backdrop-blur-md transition hover:bg-white/75"
+                >
+                  <Pause className="h-4 w-4 fill-current" />
+                  Pause
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleCloseWithSave}
+                  aria-label="Close Bunny Brigade"
+                  className="flex h-10 items-center gap-1.5 rounded-full border border-white/70 bg-white/55 px-4 font-display text-sm font-extrabold text-[#4a2e16] shadow-[0_6px_20px_rgba(60,40,20,0.18)] backdrop-blur-md transition hover:bg-white/75"
+                >
+                  <X className="h-4 w-4" />
+                  Close
+                </button>
+              )}
+              <div className="flex h-10 items-center gap-1.5 rounded-full border border-white/70 bg-white/55 px-4 font-display text-base font-extrabold tabular-nums text-[#4a2e16] shadow-[0_6px_20px_rgba(60,40,20,0.18)] backdrop-blur-md">
+                <span aria-hidden="true">🥕</span>
+                {carrotsEarned.toLocaleString()}
+              </div>
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col items-center gap-1.5">
+              <div className="max-w-full rounded-[22px] border border-white/75 bg-white/60 px-3 py-1.5 text-center shadow-[0_8px_26px_rgba(60,40,20,0.2)] backdrop-blur-md sm:px-7 sm:py-2">
+                <h2 className="font-display text-[13px] font-extrabold leading-tight tracking-wide text-[#5a3414] sm:text-2xl">
+                  MINI-GAME: BUNNY BRIGADE
+                </h2>
+              </div>
+              <div className="max-w-full rounded-full border border-white/70 bg-white/55 px-3 py-1 text-center font-display text-[11px] font-extrabold text-[#5a3414] shadow-[0_6px_20px_rgba(60,40,20,0.18)] backdrop-blur-md sm:px-5 sm:text-sm">
+                STAGE {stageNum} ({getStageDifficultyLabel(stageNum)}) · SQUAD: {squadCount}
+              </div>
+            </div>
+            <div className="pointer-events-auto flex shrink-0 flex-col items-end gap-2">
+              <div className="flex h-10 items-center gap-1.5 rounded-full border border-white/70 bg-white/55 px-4 font-display text-base font-extrabold tabular-nums text-[#4a2e16] shadow-[0_6px_20px_rgba(60,40,20,0.18)] backdrop-blur-md">
+                <Sparkles className="h-4 w-4 text-[#e0a100]" />
+                {xpEarned.toLocaleString()} XP
+              </div>
+              {phase === 'playing' && (
+                <button
+                  type="button"
+                  onClick={handleCloseWithSave}
+                  aria-label="Save progress and leave Bunny Brigade"
+                  title="Save progress & leave"
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-white/70 bg-white/55 text-[#4a2e16] shadow-[0_6px_20px_rgba(60,40,20,0.18)] backdrop-blur-md transition hover:bg-white/75"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Steering hint + golden progress track */}
+          <div
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] flex flex-col items-center gap-2 px-4 sm:px-8"
+            style={{ paddingBottom: 'max(14px, env(safe-area-inset-bottom))' }}
+          >
+            {phase === 'playing' && (
+              <p className="text-center font-display text-[11px] font-extrabold tracking-wide text-white/90 drop-shadow-[0_2px_3px_rgba(40,20,6,0.8)] sm:text-sm">
+                ← MOVE MOUSE, SWIPE, OR A / D TO STEER HERD →
+              </p>
+            )}
+            <div className="flex w-full max-w-3xl items-center gap-3">
+              <div className="relative h-4 flex-1 rounded-full border border-white/60 bg-[#3b2412]/45 shadow-inner backdrop-blur-sm">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#ffb13b] via-[#ffd45a] to-[#fff0a0] shadow-[0_0_14px_rgba(255,200,80,0.85)] transition-[width] duration-100"
+                  style={{ width: `${Math.max(4, Math.round(stageProgress * 100))}%` }}
+                />
+                <div
+                  className="absolute top-1/2 -translate-x-1/2 -translate-y-[60%] transition-[left] duration-100"
+                  style={{ left: `${Math.max(4, Math.min(96, Math.round(stageProgress * 100)))}%` }}
+                >
+                  <svg viewBox="0 0 40 28" className="h-7 w-10 animate-bounce drop-shadow-[0_2px_3px_rgba(40,20,6,0.6)]" aria-hidden="true">
+                    <ellipse cx="20" cy="18" rx="11" ry="7" fill="#fffdf7" />
+                    <circle cx="30" cy="13" r="6" fill="#fffdf7" />
+                    <ellipse cx="30" cy="5" rx="2.2" ry="5.5" transform="rotate(20 30 5)" fill="#fffdf7" />
+                    <ellipse cx="34" cy="6" rx="2" ry="5" transform="rotate(35 34 6)" fill="#f8e3e6" />
+                    <circle cx="9" cy="16" r="3" fill="#fffdf7" />
+                    <circle cx="32" cy="12" r="1" fill="#3a2a20" />
+                  </svg>
+                </div>
+              </div>
+              <div className="flex h-9 w-9 items-center justify-center rounded-full border border-white/70 bg-white/55 text-[#d89a00] shadow backdrop-blur-md">
+                <Trophy className="h-5 w-5 fill-[#ffd54f]" />
+              </div>
+            </div>
+          </div>
 
           {/* Floating Stage / Boss Banner */}
           {phase === 'playing' && bannerText && (
-            <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 animate-bounce rounded-full border-2 border-[#fff2b2] bg-[#5e3418]/92 px-4 py-1.5 text-center font-display text-xs font-extrabold tracking-wide text-[#fff7dc] shadow-lg sm:text-sm">
+            <div className="pointer-events-none absolute top-[118px] left-1/2 z-[3] -translate-x-1/2 animate-bounce rounded-full border-2 border-[#fff2b2] bg-[#5e3418]/88 px-4 py-1.5 text-center font-display text-xs font-extrabold tracking-wide text-[#fff7dc] shadow-lg backdrop-blur-sm sm:top-[132px] sm:text-sm">
               {bannerText}
             </div>
           )}
 
           {/* Ready Start Overlay with Permanent Brigade Upgrades */}
           {phase === 'ready' && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center overflow-y-auto bg-[#1c2f21]/58 p-3 text-center">
+            <div className="absolute inset-0 z-[4] flex flex-col items-center justify-center overflow-y-auto bg-[#1c2f21]/58 p-3 text-center">
               <div className="w-full max-w-[395px] rounded-[24px] border-[3px] border-[#f2d09a] bg-[#fffaf0] p-4 text-[#2c2418] shadow-2xl">
                 <h3 className="font-display text-lg font-extrabold text-[#2a4224]">
                   Defend the Brook Bridge!
@@ -2440,7 +2560,7 @@ export function BunnyBrigadeModal({
 
           {/* Mid-Run Pause Overlay — Leave & Come Back Anytime */}
           {phase === 'paused' && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#1c2f21]/68 p-5 text-center">
+            <div className="absolute inset-0 z-[4] flex flex-col items-center justify-center bg-[#1c2f21]/68 p-5 text-center">
               <div className="w-full max-w-[350px] rounded-[24px] border-[3px] border-[#f2d09a] bg-[#fffaf0] p-5 text-[#2c2418] shadow-2xl">
                 <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#e3f5ff] text-[#1e7bb8]">
                   <Pause className="h-6 w-6" />
@@ -2483,7 +2603,7 @@ export function BunnyBrigadeModal({
 
           {/* End-of-Run Summary Overlay */}
           {phase === 'ended' && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#1c2f21]/65 p-5 text-center">
+            <div className="absolute inset-0 z-[4] flex flex-col items-center justify-center bg-[#1c2f21]/65 p-5 text-center">
               <div className="w-full max-w-[360px] rounded-[24px] border-[3px] border-[#f2d09a] bg-[#fffaf0] p-5 text-[#2c2418] shadow-2xl">
                 <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#fff0c4] text-[#d68c16]">
                   <Trophy className="h-7 w-7" />
@@ -2544,24 +2664,6 @@ export function BunnyBrigadeModal({
           )}
         </div>
 
-        {/* Bottom Wood Progress Bar with Hopping Bunny & Golden Trophy */}
-        <div className="flex items-center gap-3 border-t-[3px] border-[#6b401e] bg-gradient-to-b from-[#ad733e] to-[#875326] px-4 py-2.5">
-          <div className="relative h-3.5 flex-1 rounded-full border-2 border-[#593314] bg-[#4a2b12] shadow-inner">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-[#ffbf3f] to-[#ffe670] transition-[width] duration-100"
-              style={{ width: `${Math.max(4, Math.round(stageProgress * 100))}%` }}
-            />
-            <div
-              className="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 text-lg leading-none drop-shadow-[0_2px_2px_rgba(32,16,4,0.85)] transition-[left] duration-100"
-              style={{ left: `${Math.max(5, Math.min(95, Math.round(stageProgress * 100)))}%` }}
-            >
-              🐇
-            </div>
-          </div>
-          <div className="flex h-7 w-7 items-center justify-center rounded-full border border-[#ffe28a] bg-[#6e421d] text-[#ffd44d] shadow">
-            <Trophy className="h-4 w-4" />
-          </div>
-        </div>
       </div>
     </div>
   );
