@@ -311,6 +311,7 @@ export default function App() {
       },
     });
     engineRef.current = engine;
+    engine.setGrassMode(grassModeRef.current);
 
     return () => {
       if (cloudSyncTimerRef.current !== null) {
@@ -602,6 +603,28 @@ export default function App() {
   }, []);
 
   const returnToBurrowRef = useRef(false);
+  // ---- TEMPORARY A/B grass comparison (remove once a style is approved) ----
+  const [grassMode, setGrassModeState] = useState<'old' | 'new'>(() => {
+    try {
+      return localStorage.getItem('bb_grass_ab') === 'new' ? 'new' : 'old';
+    } catch {
+      return 'old';
+    }
+  });
+  const grassModeRef = useRef(grassMode);
+  grassModeRef.current = grassMode;
+  const toggleGrassMode = useCallback(() => {
+    setGrassModeState((m) => {
+      const next = m === 'old' ? 'new' : 'old';
+      try {
+        localStorage.setItem('bb_grass_ab', next);
+      } catch {
+        /* ignore */
+      }
+      engineRef.current?.setGrassMode(next);
+      return next;
+    });
+  }, []);
   const getSaveForBurrow = useCallback(() => engineRef.current!.getSaveData(), []);
   const commitBurrow = useCallback(
     (next: BurrowSave, cost?: { carrots?: number; golden?: number; xp?: number }) => engineRef.current?.commitBurrow(next, cost) ?? false,
@@ -688,6 +711,17 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* TEMPORARY A/B grass toggle */}
+      <button
+        type="button"
+        onClick={toggleGrassMode}
+        className="fixed left-0 top-0 z-[60] rounded-br-lg border border-white/60 bg-[#1f3a24]/75 px-1.5 py-0 text-[9px] font-extrabold leading-[14px] text-white shadow backdrop-blur"
+        aria-label="Toggle grass style for comparison"
+        data-testid="grass-ab"
+      >
+        Grass: <span className={grassMode === 'old' ? 'text-[#ffd36a]' : 'opacity-60'}>Old</span> / <span className={grassMode === 'new' ? 'text-[#ffd36a]' : 'opacity-60'}>New</span>
+      </button>
 
       {/* Semantic HUD Overlay */}
       <TopHud

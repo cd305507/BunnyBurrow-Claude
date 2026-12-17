@@ -54,6 +54,8 @@ export interface WorldEnvironment {
   setGrassSway: (enabled: boolean) => void;
   /** Light / Balanced / Best grass density */
   setGrassQuality: (q: 'light' | 'balanced' | 'best') => void;
+  /** Temporary A/B test between the 3D clump grass and the painterly meadow */
+  setGrassMode: (mode: 'old' | 'new') => void;
   update: (
     time: number,
     dt: number,
@@ -389,6 +391,7 @@ export function buildWorldEnvironment(
   const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(posAttr.count * 3);
   const groundMix = new Float32Array(posAttr.count * 2); // x: dirt path/bank, y: cobblestone
+  const rockMix = new Float32Array(posAttr.count); // A/B 'New' grass: rocky ground on the grey ridge
 
   const grassVillage = new THREE.Color('#6ec05b');
   const villageCobble = new THREE.Color('#dfd3be');
@@ -462,10 +465,18 @@ export function buildWorldEnvironment(
     }
     groundMix[i * 2] = Math.max(dirtAmt, bankAmt);
     groundMix[i * 2 + 1] = cobbleAmt;
+    // soft edge: share of ridge ground within ~3 m
+    let ridgeN = 0;
+    for (let a = 0; a < 8; a++) {
+      const ox = Math.cos((a / 8) * Math.PI * 2) * 3, oz = Math.sin((a / 8) * Math.PI * 2) * 3;
+      if (getRegionAt(x + ox, z + oz).id === 'ridge') ridgeN++;
+    }
+    rockMix[i] = (ridgeN + (region === 'ridge' ? 4 : 0)) / 12;
   }
 
   terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   terrainGeo.setAttribute('aGround', new THREE.BufferAttribute(groundMix, 2));
+  terrainGeo.setAttribute('aRock', new THREE.BufferAttribute(rockMix, 1));
   terrainGeo.computeVertexNormals();
 
   const terrainMat = trackMat(
@@ -479,17 +490,40 @@ export function buildWorldEnvironment(
     }),
   );
   // Blend real dirt-with-pebbles on paths & banks and cobblestones in the square
+  // A/B grass test: 0 = Old (clumps + turf map), 1 = New (smooth painterly meadow, rocky ridge)
+  const uGrassStyle = { value: 0 };
   terrainMat.onBeforeCompile = (shader) => {
     shader.uniforms.uDirtMap = { value: materials.dirtMap };
     shader.uniforms.uCobbleMap = { value: materials.cobbleMap };
+    shader.uniforms.uPaintMap = { value: materials.meadowPaintMap };
+    shader.uniforms.uRockMap = { value: materials.rockGroundMap };
+    shader.uniforms.uGrassStyle = uGrassStyle;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\n attribute vec2 aGround;\n varying vec2 vGround;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vGround = aGround;');
+      .replace('#include <common>', '#include <common>\n attribute vec2 aGround;\n varying vec2 vGround;\n attribute float aRock;\n varying float vRock;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vGround = aGround;\n vRock = aRock;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n uniform sampler2D uDirtMap;\n uniform sampler2D uCobbleMap;\n varying vec2 vGround;')
+      .replace('#include <common>', '#include <common>\n uniform sampler2D uDirtMap;\n uniform sampler2D uCobbleMap;\n varying vec2 vGround;\n uniform sampler2D uPaintMap;\n uniform sampler2D uRockMap;\n uniform float uGrassStyle;\n varying float vRock;')
+      .replace(
+        '#include <map_fragment>',
+        `#ifdef USE_MAP
+          vec4 sampledDiffuseColor = texture2D( map, vMapUv );
+          if (uGrassStyle > 0.5) {
+            // two scales of the painted meadow so the soft patches never visibly repeat
+            vec3 pa = texture2D(uPaintMap, vMapUv * 0.5).rgb;
+            vec3 pb = texture2D(uPaintMap, vMapUv * 0.137 + vec2(0.37, 0.61)).rgb;
+            // slightly warmer and softer than the vertex greens alone
+            sampledDiffuseColor.rgb = pa * pb * vec3(1.2, 1.16, 1.02);
+          }
+          diffuseColor *= sampledDiffuseColor;
+        #endif`,
+      )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+        if (uGrassStyle > 0.5) {
+          vec3 rockC = texture2D(uRockMap, vMapUv * 0.42).rgb * texture2D(uRockMap, vMapUv * 0.11 + vec2(0.2, 0.7)).rgb * 1.35;
+          diffuseColor.rgb = mix(diffuseColor.rgb, rockC, smoothstep(0.25, 0.75, vRock));
+        }
         vec3 dirtC = texture2D(uDirtMap, vMapUv).rgb;
         vec3 cobC = texture2D(uCobbleMap, vMapUv * 2.3).rgb;
         diffuseColor.rgb = mix(diffuseColor.rgb, dirtC, smoothstep(0.08, 0.9, vGround.x));
@@ -5058,10 +5092,11 @@ export function buildWorldEnvironment(
     mesh.computeBoundingSphere();
     mesh.visible = true;
   };
+  let grassClumpsOn = true; // A/B test: false in "New" mode (no clumps at all)
   const updateNearGrass = (px: number, pz: number) => {
     const outside = Math.abs(px) > WORLD_MESH_SIZE / 2 - 2 || Math.abs(pz) > WORLD_MESH_SIZE / 2 - 2;
-    nearGrassGroup.visible = !outside;
-    if (outside) return;
+    nearGrassGroup.visible = !outside && grassClumpsOn;
+    if (outside || !grassClumpsOn) return;
     const R = GRASS_Q[grassQ].radius;
     const reach = R + CHUNK * 0.71;
     liveChunks.forEach((mesh, key) => {
@@ -5226,6 +5261,16 @@ export function buildWorldEnvironment(
   flowerClumps.computeBoundingSphere();
   flowerClumps.receiveShadow = true;
   group.add(flowerClumps);
+
+  /** A/B grass test. 'old' = the existing 3D clump grass (unchanged); 'new' = painterly ground, no clumps. */
+  const setGrassMode = (mode: 'old' | 'new') => {
+    const isNew = mode === 'new';
+    uGrassStyle.value = isNew ? 1 : 0;
+    grassClumpsOn = !isNew;
+    farGrass.visible = !isNew;
+    flowerClumps.visible = !isNew;
+    nearGrassGroup.visible = !isNew;
+  };
   daisyPetalsInst.count = dPlaced;
   daisyCentersInst.count = dPlaced;
   daisyStemsInst.count = dPlaced;
@@ -6072,6 +6117,7 @@ export function buildWorldEnvironment(
       uWind.value = enabled ? 1 : 0;
     },
     setGrassQuality,
+    setGrassMode,
     setBurrowPlaque: (on: boolean) => {
       plaque.visible = on;
     },

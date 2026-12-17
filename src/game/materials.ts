@@ -9,6 +9,10 @@ export interface ProceduralMaterialSet {
   thatchWarm: THREE.MeshStandardMaterial;
   furTex: THREE.CanvasTexture;
   grassTurfMap: THREE.CanvasTexture;
+  /** A/B 'New' grass mode: soft painterly meadow ground */
+  meadowPaintMap: THREE.CanvasTexture;
+  /** A/B 'New' grass mode: painterly rocky ground for the grey ridge */
+  rockGroundMap: THREE.CanvasTexture;
   dirtMap: THREE.CanvasTexture;
   cobbleMap: THREE.CanvasTexture;
   terrainBumpMap: THREE.CanvasTexture;
@@ -387,6 +391,138 @@ export function createProceduralMaterials(
   );
   textures.push(grassTurfMap);
 
+  // ---- A/B test "New" grass: smooth painterly meadow (no speckles, low contrast) ----
+  const meadowPaintMap = makeCanvasTexture(
+    1024,
+    (ctx, s) => {
+      let seed = 4242;
+      const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      const wrap = (fn: (ox: number, oy: number) => void) => {
+        for (const ox of [-s, 0, s]) for (const oy of [-s, 0, s]) fn(ox, oy);
+      };
+      ctx.fillStyle = '#d9e8b6';
+      ctx.fillRect(0, 0, s, s);
+      // rolling sunlit yellow-green and warm moss-green patches
+      const patches: Array<[string, number]> = [
+        ['rgba(242,244,168,0.55)', 0.42],
+        ['rgba(150,184,112,0.42)', 0.33],
+        ['rgba(206,224,132,0.40)', 0.25],
+      ];
+      for (let i = 0; i < 170; i++) {
+        const x = rnd() * s, y = rnd() * s, rad = 60 + rnd() * 200;
+        const roll = rnd();
+        const col = roll < patches[0][1] ? patches[0][0] : roll < patches[0][1] + patches[1][1] ? patches[1][0] : patches[2][0];
+        wrap((ox, oy) => {
+          const g = ctx.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, rad);
+          g.addColorStop(0, col);
+          g.addColorStop(1, 'rgba(217,232,182,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.ellipse(x + ox, y + oy, rad, rad * (0.6 + rnd() * 0.4), rnd() * 3, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+      // very subtle soft painted grass strokes
+      ctx.lineCap = 'round';
+      const strokeCols = ['rgba(140,178,102,0.16)', 'rgba(238,244,190,0.18)', 'rgba(166,198,116,0.14)'];
+      for (let i = 0; i < 12000; i++) {
+        const x = rnd() * s, y = rnd() * s, l = 8 + rnd() * 12, t = (rnd() - 0.5) * 0.9;
+        ctx.strokeStyle = strokeCols[(rnd() * strokeCols.length) | 0];
+        ctx.lineWidth = 2.2 + rnd() * 2.4;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.quadraticCurveTo(x + Math.sin(t) * l * 0.5, y - l * 0.55, x + Math.sin(t) * l, y - Math.cos(t) * l);
+        ctx.stroke();
+      }
+      // gentle clover variations
+      for (let i = 0; i < 260; i++) {
+        const cx = rnd() * s, cy = rnd() * s, sz = 4 + rnd() * 3, rot = rnd() * 6.28;
+        ctx.fillStyle = rnd() < 0.5 ? 'rgba(128,172,96,0.22)' : 'rgba(154,192,108,0.18)';
+        for (let l = 0; l < 3; l++) {
+          const ang = rot + (l * Math.PI * 2) / 3;
+          ctx.beginPath();
+          ctx.ellipse(cx + Math.cos(ang) * sz, cy + Math.sin(ang) * sz, sz, sz * 0.85, ang, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      // soften everything so it reads painted, not noisy
+      try {
+        ctx.filter = 'blur(1.6px)';
+        ctx.drawImage(ctx.canvas, 0, 0);
+        ctx.filter = 'none';
+      } catch {
+        /* older browsers: keep the unblurred version */
+      }
+    },
+    34,
+    maxAnisotropy,
+  );
+  textures.push(meadowPaintMap);
+
+  // ---- A/B test "New" grass: painterly rocky ground (for the grey ridge) ----
+  const rockGroundMap = makeCanvasTexture(
+    1024,
+    (ctx, s) => {
+      let seed = 909;
+      const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      ctx.fillStyle = '#a8a094';
+      ctx.fillRect(0, 0, s, s);
+      // soft gravel bed
+      for (let i = 0; i < 90; i++) {
+        const x = rnd() * s, y = rnd() * s, rad = 60 + rnd() * 160;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+        g.addColorStop(0, rnd() < 0.5 ? 'rgba(190,182,168,0.35)' : 'rgba(140,134,124,0.28)');
+        g.addColorStop(1, 'rgba(168,160,148,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+      }
+      // rounded flat stones with a soft top light and a soft shadow
+      const stoneCols = ['#bdb4a6', '#b0a898', '#c8c0b2', '#a49c8e', '#b8ae9c'];
+      for (let i = 0; i < 230; i++) {
+        const x = rnd() * s, y = rnd() * s;
+        const rx = 14 + rnd() * 46, ry = rx * (0.55 + rnd() * 0.35), rot = rnd() * 3.14;
+        for (const ox of [-s, 0, s]) for (const oy of [-s, 0, s]) {
+          const px = x + ox, py = y + oy;
+          if (px < -80 || py < -80 || px > s + 80 || py > s + 80) continue;
+          ctx.fillStyle = 'rgba(70,64,56,0.22)';
+          ctx.beginPath();
+          ctx.ellipse(px + 3, py + 4, rx, ry, rot, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = stoneCols[(rnd() * stoneCols.length) | 0];
+          ctx.beginPath();
+          ctx.ellipse(px, py, rx, ry, rot, 0, Math.PI * 2);
+          ctx.fill();
+          const hl = ctx.createRadialGradient(px - rx * 0.3, py - ry * 0.35, 1, px, py, rx);
+          hl.addColorStop(0, 'rgba(238,232,220,0.45)');
+          hl.addColorStop(1, 'rgba(238,232,220,0)');
+          ctx.fillStyle = hl;
+          ctx.beginPath();
+          ctx.ellipse(px, py, rx, ry, rot, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      // a little soft moss tucked between stones
+      for (let i = 0; i < 160; i++) {
+        const x = rnd() * s, y = rnd() * s, rad = 8 + rnd() * 26;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+        g.addColorStop(0, 'rgba(120,150,92,0.38)');
+        g.addColorStop(1, 'rgba(120,150,92,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+      }
+      try {
+        ctx.filter = 'blur(1.2px)';
+        ctx.drawImage(ctx.canvas, 0, 0);
+        ctx.filter = 'none';
+      } catch {
+        /* keep unblurred */
+      }
+    },
+    14,
+    maxAnisotropy,
+  );
+  textures.push(rockGroundMap);
+
   // Warm worn dirt with pebbles (paths, brook banks & bed)
   const dirtMap = makeCanvasTexture(
     512,
@@ -584,6 +720,8 @@ export function createProceduralMaterials(
     thatchWarm,
     furTex,
     grassTurfMap,
+    meadowPaintMap,
+    rockGroundMap,
     dirtMap,
     cobbleMap,
     terrainBumpMap,
