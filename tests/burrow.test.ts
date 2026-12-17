@@ -4,8 +4,11 @@ import * as D from '../src/game/burrow/burrowData.ts';
 let pass = 0;
 const t = (name: string, fn: () => void) => { fn(); pass++; console.log('ok -', name); };
 
-t('catalog has ~80 items, unique ids, sane sizes & prices', () => {
-  assert.ok(D.FURNITURE.length >= 78 && D.FURNITURE.length <= 84, String(D.FURNITURE.length));
+t('catalog has 170+ items, unique ids, sane sizes & prices, every set stocked', () => {
+  assert.ok(D.FURNITURE.length >= 170, String(D.FURNITURE.length));
+  for (const set of Object.keys(D.FURNITURE_SETS)) assert.ok(D.FURNITURE.filter((f) => f.set === set).length >= 4, set);
+  assert.equal(new Set(D.WALLPAPERS.map((w) => w.id)).size, D.WALLPAPERS.length);
+  assert.equal(new Set(D.FLOORINGS.map((w) => w.id)).size, D.FLOORINGS.length);
   assert.equal(new Set(D.FURNITURE.map((f) => f.id)).size, D.FURNITURE.length);
   for (const f of D.FURNITURE) {
     assert.ok(f.w >= 1 && f.d >= 1 && f.w <= 3 && f.d <= 3, f.id);
@@ -60,11 +63,17 @@ t('placement: bounds, overlap, rugs under, smalls on surfaces, doorway kept clea
   const spot = D.findFreeSpot('entry', [], 'quilt_bed');
   assert.ok(spot && D.canPlace('entry', [], { itemId: 'quilt_bed', ...spot }).ok);
 });
-t('daily shop: 6 furniture + wallpaper + flooring + special, deterministic, rotates', () => {
+t('daily shop: 10 furniture + 2 wallpapers + 2 floors + special + weekly featured set', () => {
   const a = D.shopStockFor(20000), a2 = D.shopStockFor(20000), b = D.shopStockFor(20001);
   assert.deepEqual(a, a2);
-  assert.equal(a.furniture.length, 6);
-  assert.equal(new Set(a.furniture).size, 6);
+  assert.equal(a.furniture.length, 10);
+  assert.equal(new Set(a.furniture).size, 10);
+  assert.equal(a.wallpapers.length, 2); assert.equal(a.floorings.length, 2);
+  assert.ok(a.featured.items.length >= 4 && !a.furniture.some((id) => a.featured.items.includes(id)), 'featured set separate from daily picks');
+  // featured set lasts a whole Monday-to-Sunday week, then changes
+  const mon = 20001 - ((20001 + 3) % 7);
+  for (let d = mon; d < mon + 7; d++) assert.equal(D.shopStockFor(d).featured.set, D.shopStockFor(mon).featured.set);
+  assert.notEqual(D.shopStockFor(mon + 7).featured.set, D.shopStockFor(mon).featured.set);
   assert.notDeepEqual(a.furniture, b.furniture);
   assert.ok(D.WALLPAPER_BY_ID[a.wallpaper] && D.FLOORING_BY_ID[a.flooring] && D.FURNITURE_BY_ID[a.special.id]);
   for (let d = 19000; d < 19400; d++) { const s = D.shopStockFor(d); assert.ok(!s.furniture.some((id) => D.FURNITURE_BY_ID[id].rewardOnly)); }

@@ -100,7 +100,12 @@ export type FurnitureSetId =
   | 'bath'
   | 'kitchen'
   | 'cozy'
-  | 'grotto';
+  | 'grotto'
+  | 'seaside'
+  | 'festive'
+  | 'nursery'
+  | 'pottery'
+  | 'starry';
 
 export const FURNITURE_SETS: Record<FurnitureSetId, { name: string; color: string }> = {
   cottage: { name: 'Cottage', color: '#d9895b' },
@@ -115,6 +120,11 @@ export const FURNITURE_SETS: Record<FurnitureSetId, { name: string; color: strin
   kitchen: { name: 'Kitchen', color: '#c98a4a' },
   cozy: { name: 'Cozy Lights', color: '#f2b84b' },
   grotto: { name: 'Grotto', color: '#4fbf8a' },
+  seaside: { name: 'Seaside', color: '#3f9fc8' },
+  festive: { name: 'Festive', color: '#c9483a' },
+  nursery: { name: 'Nursery', color: '#e8a0b8' },
+  pottery: { name: 'Pottery Studio', color: '#b8613e' },
+  starry: { name: 'Starry Night', color: '#3a4a8a' },
 };
 
 export type InteractKind = 'sit' | 'sleep' | 'lamp' | 'music' | 'bath';
@@ -137,6 +147,8 @@ export interface FurnitureDef {
   interact?: InteractKind;
   /** only via rewards, never in the daily shop */
   rewardOnly?: boolean;
+  /** colour variant: palette overrides for the shared model */
+  tint?: Record<string, number>;
 }
 
 const F = (
@@ -241,6 +253,110 @@ export const FURNITURE: FurnitureDef[] = [
   F('moss_cushion', 'Moss Cushion', 'grotto', 'moss_cushion', 1, 1, 80, { interact: 'sit' }),
   F('lily_planter', 'Lily Planter', 'grotto', 'lily_planter', 2, 1, 190),
   F('glow_moss_rug', 'Glow-Moss Rug', 'grotto', 'rug_moss', 3, 2, 260, { rug: true, light: true, rewardOnly: true }),
+
+  // ---------------------------------------------------------------- colour variants
+  F('chair_bluebell', 'Bluebell Chair', 'cottage', 'chair', 1, 1, 70, { interact: 'sit', tint: { rose: 0x8cb8e8 } }),
+  F('chair_mint', 'Mint Chair', 'garden', 'chair', 1, 1, 70, { interact: 'sit', tint: { rose: 0x9fd8b8, oak: 0xe2c79a } }),
+  F('chair_lemon', 'Lemon Chair', 'bakery', 'chair', 1, 1, 70, { interact: 'sit', tint: { rose: 0xf2d46a } }),
+  F('armchair_rose', 'Rose Armchair', 'cottage', 'armchair', 1, 1, 210, { interact: 'sit', tint: { plum: 0xd97a8a, lilac: 0xf2b6c1 } }),
+  F('armchair_moss', 'Moss Armchair', 'woodland', 'armchair', 1, 1, 210, { interact: 'sit', tint: { plum: 0x6f8f4a, lilac: 0x9fb87a } }),
+  F('armchair_ocean', 'Ocean Armchair', 'seaside', 'armchair', 1, 1, 220, { interact: 'sit', tint: { plum: 0x3f7fa8, lilac: 0x8cc6e3 } }),
+  F('bed_bluebell', 'Bluebell Quilt Bed', 'cottage', 'bed_quilt', 2, 3, 480, { interact: 'sleep', tint: { rose: 0x8cb8e8 } }),
+  F('bed_meadow', 'Meadow Quilt Bed', 'garden', 'bed_quilt', 2, 3, 480, { interact: 'sleep', tint: { rose: 0x9fcb7c, oak: 0xe2c79a } }),
+  F('bed_starry', 'Starry Quilt Bed', 'starry', 'bed_quilt', 2, 3, 520, { interact: 'sleep', tint: { rose: 0x3a4a8a, cream: 0xf6e7a8, oak: 0x4a3a6a } }),
+  F('bed_seaside', 'Seaside Quilt Bed', 'seaside', 'bed_quilt', 2, 3, 500, { interact: 'sleep', tint: { rose: 0x4aaec9, oak: 0xe8dcc0 } }),
+  F('sofa_log_rose', 'Rosy Log Sofa', 'woodland', 'sofa_log', 3, 1, 380, { interact: 'sit', tint: { sage: 0xe88a96 } }),
+  F('sofa_log_sun', 'Sunny Log Sofa', 'woodland', 'sofa_log', 3, 1, 380, { interact: 'sit', tint: { sage: 0xe6b04a } }),
+  F('lamp_teal', 'Teal Table Lamp', 'cottage', 'table_lamp', 1, 1, 60, { small: true, light: true, interact: 'lamp', tint: { sage: 0x4aaec9 } }),
+  F('lamp_rose', 'Rose Table Lamp', 'cottage', 'table_lamp', 1, 1, 60, { small: true, light: true, interact: 'lamp', tint: { sage: 0xe88a96 } }),
+  F('mushroom_lamp_gold', 'Chanterelle Lamp', 'mushroom', 'lamp_mushroom', 1, 1, 190, { light: true, interact: 'lamp', tint: { red: 0xe6a030 } }),
+  F('mushroom_lamp_plum', 'Plum Cap Lamp', 'mushroom', 'lamp_mushroom', 1, 1, 190, { light: true, interact: 'lamp', tint: { red: 0x8a5ab0 } }),
+  F('toadstool_gold', 'Golden Toadstool', 'mushroom', 'toadstool', 1, 1, 80, { interact: 'sit', tint: { red: 0xe6b04a } }),
+  F('toadstool_blue', 'Blue Toadstool', 'mushroom', 'toadstool', 1, 1, 80, { interact: 'sit', tint: { red: 0x4a8fd6 } }),
+  F('pouf_pink', 'Pink Puff Pouf', 'nursery', 'pouf', 1, 1, 85, { interact: 'sit', tint: { linen: 0xf2c2cf } }),
+  F('pouf_sky', 'Sky Puff Pouf', 'nursery', 'pouf', 1, 1, 85, { interact: 'sit', tint: { linen: 0xbfe0f2 } }),
+  F('fern_golden', 'Golden Pothos', 'garden', 'plant_fern', 1, 1, 50, { tint: { leaf: 0x9fc04a } }),
+  F('dresser_walnut', 'Walnut Dresser', 'woodland', 'dresser', 2, 1, 230, { surface: true, surfaceY: 0.86, tint: { birch: 0x8a5a3a } }),
+  F('dresser_sky', 'Painted Sky Dresser', 'seaside', 'dresser', 2, 1, 230, { surface: true, surfaceY: 0.86, tint: { birch: 0x9fcde8 } }),
+  F('bookcase_birch', 'Birch Bookcase', 'library', 'bookcase', 2, 1, 280, { tint: { walnut: 0xd9bf8f } }),
+  F('wardrobe_blue', 'Painted Wardrobe', 'cottage', 'wardrobe', 2, 1, 340, { tint: { bark: 0x7fa8c8, walnut: 0x5a7a98, oak: 0xa8c8e0 } }),
+  F('rocking_chair_sage', 'Sage Rocking Chair', 'garden', 'rocking_chair', 1, 1, 150, { interact: 'sit', tint: { walnut: 0xb07a4a, mustard: 0x9fb87a } }),
+  F('bench_white', 'White Garden Bench', 'garden', 'bench', 2, 1, 170, { interact: 'sit', tint: { sage: 0xf4efe4 } }),
+  F('bench_rose', 'Rose Garden Bench', 'garden', 'bench', 2, 1, 170, { interact: 'sit', tint: { sage: 0xe88a96 } }),
+  F('tub_pink', 'Pink Clawfoot Tub', 'bath', 'tub', 2, 1, 640, { interact: 'bath', tint: { white: 0xf6c6d0 } }),
+  F('counter_sky', 'Sky Kitchen Counter', 'kitchen', 'counter', 2, 1, 260, { surface: true, surfaceY: 0.9, tint: { sage: 0x8cc6e3 } }),
+  F('counter_cream', 'Cream Kitchen Counter', 'kitchen', 'counter', 2, 1, 260, { surface: true, surfaceY: 0.9, tint: { sage: 0xf1e6cf } }),
+  F('chest_teal', 'Teal Toy Chest', 'nursery', 'chest', 1, 1, 130, { surface: true, surfaceY: 0.55, tint: { red: 0x4aaec9 } }),
+  F('chest_plum', 'Plum Treasure Chest', 'cozy', 'chest', 1, 1, 130, { surface: true, surfaceY: 0.55, tint: { red: 0x7a5aa8 } }),
+
+  // ---------------------------------------------------------------- Seaside
+  F('shell_chair', 'Seashell Chair', 'seaside', 'shell_chair', 1, 1, 190, { interact: 'sit' }),
+  F('lighthouse_lamp', 'Lighthouse Lamp', 'seaside', 'lighthouse_lamp', 1, 1, 240, { light: true, interact: 'lamp' }),
+  F('boat_bed', 'Rowboat Bed', 'seaside', 'boat_bed', 2, 3, 560, { interact: 'sleep' }),
+  F('driftwood_table', 'Driftwood Table', 'seaside', 'driftwood_table', 2, 1, 180, { surface: true, surfaceY: 0.62 }),
+  F('rug_wave', 'Wave Rug', 'seaside', 'rug_wave', 3, 2, 120, { rug: true }),
+  F('fish_bowl', 'Fish Bowl', 'seaside', 'fish_bowl', 1, 1, 60, { small: true }),
+  F('sailboat', 'Model Sailboat', 'seaside', 'sailboat', 1, 1, 75, { small: true }),
+  F('rope_shelf', 'Rope Shelf', 'seaside', 'rope_shelf', 2, 1, 200, { surface: true, surfaceY: 0.9 }),
+  F('beach_umbrella', 'Beach Umbrella', 'seaside', 'umbrella', 1, 1, 150),
+  // ---------------------------------------------------------------- Festive
+  F('fir_tree', 'Twinkly Fir Tree', 'festive', 'fir_tree', 1, 1, 320, { light: true, interact: 'lamp' }),
+  F('presents', 'Present Pile', 'festive', 'presents', 1, 1, 90),
+  F('candy_lamp', 'Candy Cane Lamp', 'festive', 'candy_lamp', 1, 1, 140, { light: true, interact: 'lamp' }),
+  F('snow_globe', 'Snow Globe', 'festive', 'snow_globe', 1, 1, 70, { small: true }),
+  F('gingerbread', 'Gingerbread House', 'festive', 'gingerbread', 1, 1, 85, { small: true }),
+  F('sled', 'Wooden Sled', 'festive', 'sled', 2, 1, 160),
+  F('rug_snowflake', 'Snowflake Rug', 'festive', 'rug_snowflake', 2, 2, 110, { rug: true }),
+  F('nutcracker', 'Toy Soldier', 'festive', 'nutcracker', 1, 1, 120),
+  // ---------------------------------------------------------------- Nursery
+  F('crib', 'Baby Crib', 'nursery', 'crib', 2, 1, 360, { interact: 'sleep' }),
+  F('toy_blocks', 'Toy Blocks', 'nursery', 'toy_blocks', 1, 1, 35, { small: true }),
+  F('rug_abc', 'ABC Play Rug', 'nursery', 'rug_abc', 2, 2, 100, { rug: true }),
+  F('teddy', 'Teddy Bear', 'nursery', 'teddy', 1, 1, 55, { small: true }),
+  F('nightlight', 'Star Night-Light', 'nursery', 'nightlight', 1, 1, 50, { small: true, light: true, interact: 'lamp' }),
+  F('toy_train', 'Toy Train', 'nursery', 'toy_train', 2, 1, 140),
+  F('low_shelf', 'Picture-Book Shelf', 'nursery', 'low_shelf', 2, 1, 170, { surface: true, surfaceY: 0.62 }),
+  F('cradle', 'Rocking Cradle', 'nursery', 'cradle', 1, 1, 220),
+  // ---------------------------------------------------------------- Pottery Studio
+  F('pottery_wheel', 'Pottery Wheel', 'pottery', 'pottery_wheel', 1, 1, 340),
+  F('kiln', 'Little Kiln', 'pottery', 'kiln', 1, 1, 420, { light: true }),
+  F('vase_shelf', 'Vase Shelf', 'pottery', 'vase_shelf', 2, 1, 230, { surface: true, surfaceY: 0.95 }),
+  F('clay_vase', 'Glazed Vase', 'pottery', 'clay_vase', 1, 1, 45, { small: true }),
+  F('bowl_stack', 'Bowl Stack', 'pottery', 'bowl_stack', 1, 1, 40, { small: true }),
+  F('glaze_table', 'Glazing Table', 'pottery', 'glaze_table', 2, 1, 210, { surface: true, surfaceY: 0.78 }),
+  F('drying_rack', 'Drying Rack', 'pottery', 'drying_rack', 1, 1, 160),
+  F('big_urn', 'Speckled Urn', 'pottery', 'big_urn', 1, 1, 130),
+  // ---------------------------------------------------------------- Starry Night
+  F('moon_lamp', 'Moon Lamp', 'starry', 'moon_lamp', 1, 1, 200, { light: true, interact: 'lamp' }),
+  F('telescope', 'Brass Telescope', 'starry', 'telescope', 1, 1, 300),
+  F('rug_star', 'Constellation Rug', 'starry', 'rug_star', 3, 2, 140, { rug: true }),
+  F('planet_stand', 'Planet Mobile', 'starry', 'planet_stand', 1, 1, 180),
+  F('star_screen', 'Starry Folding Screen', 'starry', 'folding_screen', 2, 1, 190),
+  F('comet_chair', 'Comet Egg Chair', 'starry', 'comet_chair', 1, 1, 170, { interact: 'sit' }),
+  F('star_jar', 'Jar of Stars', 'starry', 'star_jar', 1, 1, 60, { small: true, light: true, interact: 'lamp' }),
+  // ---------------------------------------------------------------- more for the older sets
+  F('birdbath', 'Birdbath', 'garden', 'birdbath', 1, 1, 130),
+  F('wheelbarrow', 'Wheelbarrow Planter', 'garden', 'wheelbarrow', 2, 1, 190),
+  F('cactus', 'Little Cactus', 'garden', 'cactus', 1, 1, 30, { small: true }),
+  F('bonsai', 'Bonsai Tree', 'garden', 'bonsai', 1, 1, 110, { small: true }),
+  F('birdhouse', 'Birdhouse Post', 'woodland', 'birdhouse', 1, 1, 120),
+  F('fox_figurine', 'Fox Figurine', 'woodland', 'fox', 1, 1, 65, { small: true }),
+  F('cookie_jar', 'Cookie Jar', 'bakery', 'cookie_jar', 1, 1, 35, { small: true }),
+  F('cupcake_tower', 'Cupcake Tower', 'bakery', 'cupcake_tower', 1, 1, 80, { small: true }),
+  F('kettle', 'Copper Kettle', 'kitchen', 'kettle', 1, 1, 50, { small: true }),
+  F('jar_set', 'Pantry Jars', 'kitchen', 'jar_set', 1, 1, 40, { small: true }),
+  F('icebox', 'Icebox', 'kitchen', 'icebox', 1, 1, 280),
+  F('library_ladder', 'Library Ladder', 'library', 'ladder', 1, 1, 150),
+  F('chess_table', 'Chess Table', 'library', 'chess_table', 1, 1, 230),
+  F('loom', 'Weaving Loom', 'craft', 'loom', 2, 1, 300),
+  F('piano', 'Upright Piano', 'cozy', 'piano', 2, 1, 780, { interact: 'music' }),
+  F('bean_bag', 'Bean Bag', 'cozy', 'bean_bag', 1, 1, 110, { interact: 'sit' }),
+  F('floor_cushions', 'Floor Cushions', 'cozy', 'floor_cushions', 2, 1, 90, { interact: 'sit' }),
+  F('aquarium', 'Fish Tank', 'cozy', 'aquarium', 2, 1, 360, { light: true, interact: 'lamp' }),
+  F('laundry_basket', 'Laundry Basket', 'bath', 'laundry', 1, 1, 45),
+  F('frog_fountain', 'Frog Fountain', 'grotto', 'frog_fountain', 1, 1, 270),
+  F('stone_bench', 'Mossy Stone Bench', 'grotto', 'stone_bench', 2, 1, 200, { interact: 'sit' }),
+  F('crystal_shelf', 'Crystal Shelf', 'crystal', 'crystal_shelf', 2, 1, 7, { currency: 'golden', surface: true, surfaceY: 0.9 }),
 ];
 export const FURNITURE_BY_ID: Record<string, FurnitureDef> = Object.fromEntries(FURNITURE.map((f) => [f.id, f]));
 
@@ -267,6 +383,14 @@ export const WALLPAPERS: FinishDef[] = [
   { id: 'wall_gingham', name: 'Bakery Gingham', price: 130, currency: 'carrot', set: 'bakery' },
   { id: 'wall_crystal', name: 'Crystal Shimmer', price: 5, currency: 'golden', set: 'crystal' },
   { id: 'wall_gold_damask', name: 'Gold Damask', price: 0, currency: 'carrot', rewardOnly: true },
+  { id: 'wall_seashell', name: 'Seashell Stripe', price: 150, currency: 'carrot', set: 'seaside' },
+  { id: 'wall_candy', name: 'Candy Cane Stripe', price: 140, currency: 'carrot', set: 'festive' },
+  { id: 'wall_clouds', name: 'Sleepy Clouds', price: 150, currency: 'carrot', set: 'nursery' },
+  { id: 'wall_terracotta', name: 'Terracotta Wash', price: 140, currency: 'carrot', set: 'pottery' },
+  { id: 'wall_moonphase', name: 'Moon Phases', price: 200, currency: 'carrot', set: 'starry' },
+  { id: 'wall_rose_toile', name: 'Rose Toile', price: 170, currency: 'carrot', set: 'cottage' },
+  { id: 'wall_mint_scallop', name: 'Mint Scallops', price: 140, currency: 'carrot', set: 'bath' },
+  { id: 'wall_birch', name: 'Birch Bark', price: 160, currency: 'carrot', set: 'woodland' },
 ];
 export const FLOORINGS: FinishDef[] = [
   { id: 'floor_dirt', name: 'Packed Dirt', price: 0, currency: 'carrot' },
@@ -278,6 +402,14 @@ export const FLOORINGS: FinishDef[] = [
   { id: 'floor_mushroom', name: 'Mushroom Tiles', price: 170, currency: 'carrot', set: 'mushroom' },
   { id: 'floor_crystal', name: 'Crystal Floor', price: 5, currency: 'golden', set: 'crystal' },
   { id: 'floor_gilded', name: 'Gilded Parquet', price: 0, currency: 'carrot', rewardOnly: true },
+  { id: 'floor_sand', name: 'Sandy Boards', price: 130, currency: 'carrot', set: 'seaside' },
+  { id: 'floor_plaid', name: 'Holiday Plaid', price: 140, currency: 'carrot', set: 'festive' },
+  { id: 'floor_soft', name: 'Cloud Carpet', price: 150, currency: 'carrot', set: 'nursery' },
+  { id: 'floor_terracotta', name: 'Terracotta Tiles', price: 160, currency: 'carrot', set: 'pottery' },
+  { id: 'floor_night', name: 'Midnight Boards', price: 170, currency: 'carrot', set: 'starry' },
+  { id: 'floor_herringbone', name: 'Herringbone Oak', price: 180, currency: 'carrot', set: 'library' },
+  { id: 'floor_hex', name: 'Hexagon Tiles', price: 150, currency: 'carrot', set: 'bath' },
+  { id: 'floor_flagstone', name: 'Garden Flagstones', price: 140, currency: 'carrot', set: 'garden' },
 ];
 export const WALLPAPER_BY_ID = Object.fromEntries(WALLPAPERS.map((w) => [w.id, w]));
 export const FLOORING_BY_ID = Object.fromEntries(FLOORINGS.map((w) => [w.id, w]));
@@ -508,10 +640,22 @@ function seeded(seed: number) {
 }
 export interface ShopStock {
   day: number;
-  furniture: string[]; // 6
+  furniture: string[]; // 10 daily picks
   wallpaper: string;
   flooring: string;
+  wallpapers: string[]; // 2
+  floorings: string[]; // 2
   special: { id: string; price: number; currency: 'carrot' | 'golden' };
+  /** Featured Set of the week: a themed set shown in full (changes every Monday) */
+  featured: { set: FurnitureSetId; items: string[] };
+}
+export const DAILY_FURNITURE = 10;
+const FEATURED_SETS: FurnitureSetId[] = ['seaside', 'festive', 'nursery', 'pottery', 'starry', 'cottage', 'garden', 'mushroom', 'woodland', 'bakery', 'library', 'craft', 'bath', 'kitchen', 'cozy'];
+export function featuredSetFor(day: number): { set: FurnitureSetId; items: string[] } {
+  // weeks start on Monday (day 0 of the epoch was a Thursday)
+  const week = Math.floor((day + 3) / 7);
+  const set = FEATURED_SETS[((week % FEATURED_SETS.length) + FEATURED_SETS.length) % FEATURED_SETS.length];
+  return { set, items: FURNITURE.filter((f) => f.set === set && !f.rewardOnly && f.currency === 'carrot').map((f) => f.id) };
 }
 export function shopStockFor(day: number): ShopStock {
   const r = seeded(day);
@@ -522,11 +666,14 @@ export function shopStockFor(day: number): ShopStock {
     while (out.length < n && a.length) out.push(a.splice(Math.floor(r() * a.length), 1)[0]);
     return out;
   };
-  const furniture = pick(pool, 6).map((f) => f.id);
+  const featured = featuredSetFor(day);
+  const furniture = pick(pool.filter((f) => !featured.items.includes(f.id)), DAILY_FURNITURE).map((f) => f.id);
   const walls = WALLPAPERS.filter((w) => w.price > 0 && !w.rewardOnly && w.currency === 'carrot');
   const floors = FLOORINGS.filter((w) => w.price > 0 && !w.rewardOnly && w.currency === 'carrot');
-  const wallpaper = walls[Math.floor(r() * walls.length)].id;
-  const flooring = floors[Math.floor(r() * floors.length)].id;
+  const wallpapers = pick(walls, 2).map((w) => w.id);
+  const floorings = pick(floors, 2).map((w) => w.id);
+  const wallpaper = wallpapers[0];
+  const flooring = floorings[0];
   // Special of the Day: a rare crystal piece some days, otherwise a 30%-off big item
   const rareDay = r() < 0.4;
   let special: ShopStock['special'];
@@ -535,11 +682,11 @@ export function shopStockFor(day: number): ShopStock {
     const f = rare[Math.floor(r() * rare.length)];
     special = { id: f.id, price: f.price, currency: 'golden' };
   } else {
-    const big = pool.filter((f) => f.price >= 200 && !furniture.includes(f.id));
+    const big = pool.filter((f) => f.price >= 200 && !furniture.includes(f.id) && !featured.items.includes(f.id));
     const f = big[Math.floor(r() * big.length)];
     special = { id: f.id, price: Math.round((f.price * 0.7) / 5) * 5, currency: 'carrot' };
   }
-  return { day, furniture, wallpaper, flooring, special };
+  return { day, furniture, wallpaper, flooring, wallpapers, floorings, special, featured };
 }
 
 // ----------------------------------------------------------------------------
@@ -601,8 +748,10 @@ export function reviewBurrow(b: BurrowSave): ReviewBreakdown {
     weight += wgt;
   }
   const roomAvg = weight ? total / weight : 0;
+  // a set is complete with one of each design (colour variants count as the same piece)
+  const placedModels = new Set([...placedIds].map((id) => `${FURNITURE_BY_ID[id].set}:${FURNITURE_BY_ID[id].model}`));
   const completeSets = (Object.keys(FURNITURE_SETS) as FurnitureSetId[]).filter((set) =>
-    FURNITURE.filter((f) => f.set === set && !f.rewardOnly).every((f) => placedIds.has(f.id)),
+    FURNITURE.filter((f) => f.set === set && !f.rewardOnly).every((f) => placedModels.has(`${set}:${f.model}`)),
   );
   let score = roomAvg * 0.8 + Math.min(14, furnished * 4) + Math.min(15, completeSets.length * 7.5);
   score = Math.round(Math.max(0, Math.min(100, score)));

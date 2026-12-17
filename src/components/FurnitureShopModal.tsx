@@ -66,9 +66,11 @@ export function FurnitureShopModal({ getSave, commitBurrow, onClose }: Props) {
 
   const offers: Offer[] = [
     ...stock.furniture.map((id) => ({ kind: 'furniture' as const, id, price: FURNITURE_BY_ID[id].price, currency: FURNITURE_BY_ID[id].currency })),
-    { kind: 'finish', id: stock.wallpaper, price: WALLPAPER_BY_ID[stock.wallpaper].price, currency: 'carrot' },
-    { kind: 'finish', id: stock.flooring, price: FLOORING_BY_ID[stock.flooring].price, currency: 'carrot' },
+    ...stock.wallpapers.map((id) => ({ kind: 'finish' as const, id, price: WALLPAPER_BY_ID[id].price, currency: 'carrot' as const })),
+    ...stock.floorings.map((id) => ({ kind: 'finish' as const, id, price: FLOORING_BY_ID[id].price, currency: 'carrot' as const })),
   ];
+  const featuredOffers: Offer[] = stock.featured.items.map((id) => ({ kind: 'furniture', id, price: FURNITURE_BY_ID[id].price, currency: FURNITURE_BY_ID[id].currency }));
+  const nextMonday = (() => { const n = new Date(); const d = (8 - n.getDay()) % 7 || 7; return d === 1 ? 'tomorrow' : `in ${d} days`; })();
   const special: Offer = { kind: 'furniture', id: stock.special.id, price: stock.special.price, currency: stock.special.currency, special: true };
 
   const buy = (o: Offer, fromCatalog = false) => {
@@ -164,7 +166,15 @@ export function FurnitureShopModal({ getSave, commitBurrow, onClose }: Props) {
                 <span>New stock in {clock}</span>
               </div>
               <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">{card(special)}</div>
+              <div className="mb-2 text-xs font-black uppercase tracking-wide text-[#b0703a]">Today’s picks</div>
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">{offers.map((o) => card(o))}</div>
+              <div className="mb-2 mt-5 flex flex-wrap items-baseline justify-between gap-1">
+                <div className="text-xs font-black uppercase tracking-wide" style={{ color: FURNITURE_SETS[stock.featured.set].color }}>
+                  Featured Set of the Week · {FURNITURE_SETS[stock.featured.set].name}
+                </div>
+                <div className="text-[11px] font-bold text-[#8a6444]">Whole set in stock · changes {nextMonday}</div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">{featuredOffers.map((o) => card(o))}</div>
               <p className="mt-3 text-xs font-semibold text-[#8a6444]">Purchases go straight to your burrow storage. Open Decorate at home to place them.</p>
             </>
           ) : (
