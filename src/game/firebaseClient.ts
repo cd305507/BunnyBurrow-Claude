@@ -31,14 +31,9 @@ import { normalizeSaveData } from './storage';
 import type { CloudSaveSlotMeta, LeaderboardEntry, SaveData } from './types';
 import type { User } from './account';
 
-// On Firebase Hosting, signing in through the game's own address keeps the
-// redirect flow working in browsers that block third-party storage (Safari).
-const host = window.location.hostname;
-const onHosting = host.endsWith('.web.app') || host.endsWith('.firebaseapp.com');
-const app = initializeApp({
-  ...firebaseConfig,
-  authDomain: onHosting ? host : firebaseConfig.authDomain,
-});
+// Sign-in goes through bunnyburrowgame.firebaseapp.com: that is the address
+// Google's sign-in client approves by default.
+const app = initializeApp(firebaseConfig);
 const fbAuth = getAuth(app);
 const db = getFirestore(app);
 void setPersistence(fbAuth, browserLocalPersistence).catch(() => {});
