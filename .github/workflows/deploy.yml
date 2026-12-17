@@ -27,4 +27,7 @@ jobs:
           fi
           echo "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/sa.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
-          npx --yes firebase-tools@14 deploy --only hosting,firestore:rules --project bunnyburrowgame --non-interactive
+          npx --yes firebase-tools@14 deploy --only hosting --project bunnyburrowgame --non-interactive
+          # Database rules: needs the Firestore database to exist (Build > Firestore Database > Create database)
+          npx --yes firebase-tools@14 deploy --only firestore:rules --project bunnyburrowgame --non-interactive \
+            || echo "::warning::Firestore rules not deployed yet. Create the Firestore database in the Firebase console."
