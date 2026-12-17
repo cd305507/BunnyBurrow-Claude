@@ -579,6 +579,7 @@ export interface NearbyInteractable {
     | 'baby_rescue'
     | 'village_baby'
     | 'brigade_post'
+    | 'furniture_shop'
     | 'costume_bubble'
     | 'projects_stand'
     | 'wishing_well'

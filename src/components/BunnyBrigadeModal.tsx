@@ -32,7 +32,7 @@ interface BunnyBrigadeModalProps {
   upgrades: BrigadeUpgrades;
   sunflowerBonus?: boolean;
   onBuyUpgrade: (key: keyof BrigadeUpgrades) => boolean;
-  onFinishRun: (scoreEarned: number, xpEarned: number, bonusCarrots: number) => void;
+  onFinishRun: (scoreEarned: number, xpEarned: number, bonusCarrots: number, bossesBeaten?: number) => void;
   onClose: () => void;
 }
 
@@ -530,7 +530,7 @@ export function BunnyBrigadeModal({
     });
     setPhase('ended');
     bunnyAudio.playRescueChime();
-    onFinishRun(totalScore, totalXp, bonusCarrots);
+    onFinishRun(totalScore, totalXp, bonusCarrots, stagesCleared);
   }, [onFinishRun]);
 
   const startRun = useCallback(() => {
@@ -802,7 +802,7 @@ export function BunnyBrigadeModal({
       } else {
         bunnyAudio.playInteract();
       }
-      onFinishRun(totalScore, totalXp, bonusCarrots);
+      onFinishRun(totalScore, totalXp, bonusCarrots, stagesCleared);
     };
 
     const drawSceneryAndBridge = (timeSec: number, scroll: number) => {

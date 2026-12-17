@@ -29,7 +29,8 @@ export interface BuildingPlacement {
     | 'windmill'
     | 'order_board'
     | 'regrow_bell'
-    | 'brigade_post';
+    | 'brigade_post'
+    | 'furniture_shop';
   x: number;
   z: number;
   rotation: number;
@@ -604,6 +605,11 @@ export const LANDMARKS: LandmarkDef[] = [
   },
 ];
 
+/** Burrow & Bough — Maple the Hedgehog's furniture shop (north-east of the square). */
+export const FURNITURE_SHOP_POS = { x: 13.5, z: 11.5 };
+/** Where the player stands to shop (in front of Maple's counter). */
+export const FURNITURE_SHOP_FRONT = { x: 13.5 + Math.sin(-2.3) * 3.6, z: 11.5 + Math.cos(-2.3) * 3.6 };
+
 export const BUILDINGS: BuildingPlacement[] = [
   {
     id: 'player_burrow',
@@ -711,6 +717,15 @@ export const BUILDINGS: BuildingPlacement[] = [
     z: BRIGADE_POST_POS.z,
     rotation: 0.45,
     scale: 1,
+  },
+  {
+    id: 'furniture_shop',
+    kind: 'furniture_shop',
+    x: FURNITURE_SHOP_POS.x,
+    z: FURNITURE_SHOP_POS.z,
+    rotation: -2.3,
+    scale: 1,
+    label: 'Burrow & Bough',
   },
   {
     id: 'distant_windmill',
@@ -1770,6 +1785,8 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
       b.kind === 'brigade_post'
     ) {
       colliders.push({ x: b.x, z: b.z, radius: 0.95 });
+    } else if (b.kind === 'furniture_shop') {
+      colliders.push({ x: b.x, z: b.z, radius: 2.55 });
     }
   }
 

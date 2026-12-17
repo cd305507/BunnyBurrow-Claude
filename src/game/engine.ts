@@ -1,4 +1,4 @@
-import type { BurrowSave } from './burrow/burrowData';
+import { BRIGADE_BOSS_ITEMS, FURNITURE_BY_ID, dayNumber as burrowDay, normalizeBurrow, sendMail as sendBurrowMail, type BurrowSave } from './burrow/burrowData';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -79,6 +79,8 @@ import {
   BRIDGE_X,
   BRIDGE_Z,
   BRIGADE_POST_POS,
+  FURNITURE_SHOP_FRONT,
+  FURNITURE_SHOP_POS,
   BUILDINGS,
   HOP_ROCKS,
   HOUSE_DOORS,
@@ -149,7 +151,7 @@ export interface BunnyburrowEngine {
   deliverOrder: (order: CountrysideOrder) => boolean;
   deliverAllReadyOrders: () => { count: number; xp: number; score: number };
   selectActiveOrder: (order: CountrysideOrder) => void;
-  recordBrigadeResult: (scoreEarned: number, xpEarned: number, bonusCarrots?: number) => void;
+  recordBrigadeResult: (scoreEarned: number, xpEarned: number, bonusCarrots?: number, bossesBeaten?: number) => void;
   buyBrigadeUpgrade: (key: keyof BrigadeUpgrades) => boolean;
   buildVillageProject: (projectId: VillageProjectId) => boolean;
   plantGardenSeed: (patchId: number, seedId: GardenSeedId) => boolean;
@@ -321,6 +323,7 @@ export function mountBunnyburrowEngine(
   const worldEnv = buildWorldEnvironment(materials, { lowPower: isLowPower });
   worldEnv.setCompletedQuests(saveState.completedQuests);
   worldEnv.setGrassSway(saveState.settings.swayingGrassEnabled !== false);
+  worldEnv.setBurrowPlaque?.(!!saveState.burrow?.rewardsClaimed.includes('rate_A'));
   scene.add(worldEnv.group);
 
   const interiors = buildHouseInteriors(materials);
@@ -561,6 +564,8 @@ export function mountBunnyburrowEngine(
       cameraOccluders.push({ x: b.x, z: b.z, radius: 1.9 * s, topY: baseY + 2.8 * s });
     } else if (b.kind === 'well') {
       cameraOccluders.push({ x: b.x, z: b.z, radius: 1.55 * s, topY: baseY + 2.8 * s });
+    } else if (b.kind === 'furniture_shop') {
+      cameraOccluders.push({ x: b.x, z: b.z, radius: 2.4 * s, topY: baseY + 5.6 * s });
     }
   }
   for (const r of WORLD_LAYOUT.rocks) {
@@ -2404,6 +2409,13 @@ export function mountBunnyburrowEngine(
       return;
     }
 
+    if (!currentInterior && Math.hypot(playerPos.x - FURNITURE_SHOP_FRONT.x, playerPos.z - FURNITURE_SHOP_FRONT.z) <= 2.6) {
+      bunnyAudio.playInteract();
+      if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
+      callbacks.onShortcut('furniture_shop');
+      return;
+    }
+
     if (
       Math.hypot(playerPos.x - BRIGADE_POST_POS.x, playerPos.z - BRIGADE_POST_POS.z) <= 3.4
     ) {
@@ -2711,6 +2723,22 @@ export function mountBunnyburrowEngine(
           document.exitPointerLock();
         }
         callbacks.onShortcut('seed_shop');
+      },
+      2,
+    );
+
+    // Burrow & Bough furniture shop (Maple's counter)
+    consider(
+      FURNITURE_SHOP_FRONT.x,
+      getWalkableHeight(FURNITURE_SHOP_FRONT.x, FURNITURE_SHOP_FRONT.z) + 1.25,
+      FURNITURE_SHOP_FRONT.z,
+      1.9,
+      5.4,
+      'Burrow & Bough',
+      () => {
+        bunnyAudio.playInteract();
+        if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
+        callbacks.onShortcut('furniture_shop');
       },
       2,
     );
@@ -3136,6 +3164,15 @@ export function mountBunnyburrowEngine(
         actionShort: 'Make a Wish',
         description: 'Upgraded Starlight Wishing Fountain',
         canAct: wishingWellCooldown <= 0,
+      };
+    } else if (Math.hypot(playerPos.x - FURNITURE_SHOP_FRONT.x, playerPos.z - FURNITURE_SHOP_FRONT.z) <= 2.6) {
+      nearbyInteractable = {
+        id: 'furniture_shop',
+        kind: 'furniture_shop',
+        label: 'Shop furniture with Maple',
+        actionShort: 'Burrow & Bough',
+        description: "Maple's furniture shop: new stock every day",
+        canAct: true,
       };
     } else if (
       Math.hypot(playerPos.x - BRIGADE_POST_POS.x, playerPos.z - BRIGADE_POST_POS.z) <= 3.4
@@ -3982,6 +4019,7 @@ export function mountBunnyburrowEngine(
       const keepOutZones: BabyKeepOutZone[] = [
         { x: ORDER_BOARD_POS.x, z: ORDER_BOARD_POS.z, radius: 3.35 },
         { x: BRIGADE_POST_POS.x, z: BRIGADE_POST_POS.z, radius: 2.5 },
+        { x: FURNITURE_SHOP_POS.x, z: FURNITURE_SHOP_POS.z, radius: 4.2 },
         { x: REGROW_BELL_POS.x, z: REGROW_BELL_POS.z, radius: 2.4 },
         { x: PROJECTS_STAND_POS.x, z: PROJECTS_STAND_POS.z, radius: 2.5 },
         { x: GARDEN_CENTER.x, z: GARDEN_CENTER.z, radius: 5.5 },
@@ -4199,7 +4237,18 @@ export function mountBunnyburrowEngine(
     deliverOrder: (order) => completeOrder(order),
     deliverAllReadyOrders: () => deliverAllReadyOrders(),
     selectActiveOrder,
-    recordBrigadeResult: (scoreEarned: number, xpEarned: number, bonusCarrots = 0) => {
+    recordBrigadeResult: (scoreEarned: number, xpEarned: number, bonusCarrots = 0, bossesBeaten = 0) => {
+      if (bossesBeaten > 0) {
+        // beating a boss earns a piece of furniture, mailed to the burrow
+        const b = normalizeBurrow(saveState.burrow);
+        const wins = b.rewardsClaimed.filter((k) => k.startsWith('boss_')).length;
+        const itemId = BRIGADE_BOSS_ITEMS[wins % BRIGADE_BOSS_ITEMS.length];
+        const day = burrowDay();
+        b.rewardsClaimed.push(`boss_${Date.now()}`);
+        sendBurrowMail(b, { from: 'Bunny Brigade HQ', text: `Boss defeated! The squad found this in the gnome's loot. It's waiting in your mailbox.`, itemId }, day);
+        saveState.burrow = b;
+        emitToast({ kind: 'quest', title: 'Furniture reward!', subtitle: `${FURNITURE_BY_ID[itemId]?.name ?? 'A gift'} was mailed to your burrow.` });
+      }
       const safeScore = Math.max(0, Math.round(scoreEarned));
       const safeXp = Math.max(0, Math.round(xpEarned));
       const safeCarrots = Math.max(0, Math.round(bonusCarrots));

@@ -6,6 +6,7 @@ import { BackpackModal } from './components/BackpackModal';
 import { BottomBar } from './components/BottomBar';
 import { BunnyBrigadeModal } from './components/BunnyBrigadeModal';
 import { BurrowModal } from './components/burrow/BurrowModal';
+import { FurnitureShopModal } from './components/FurnitureShopModal';
 import { CostumeUnlockToast } from './components/CostumeUnlockToast';
 import { CustomizeModal } from './components/CustomizeModal';
 import { GardenModal } from './components/GardenModal';
@@ -608,8 +609,8 @@ export default function App() {
   );
 
   const handleFinishBrigadeRun = useCallback(
-    (scoreEarned: number, xpEarned: number, bonusCarrots: number) => {
-      engineRef.current?.recordBrigadeResult(scoreEarned, xpEarned, bonusCarrots);
+    (scoreEarned: number, xpEarned: number, bonusCarrots: number, bossesBeaten = 0) => {
+      engineRef.current?.recordBrigadeResult(scoreEarned, xpEarned, bonusCarrots, bossesBeaten);
     },
     [],
   );
@@ -811,6 +812,10 @@ export default function App() {
             returnToBurrowRef.current = false;
           }}
         />
+      )}
+
+      {activeModal === 'furniture_shop' && (
+        <FurnitureShopModal getSave={getSaveForBurrow} commitBurrow={commitBurrow} onClose={() => setActiveModal('none')} />
       )}
 
       {activeModal === 'burrow' && (

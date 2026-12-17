@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createSignLabelTexture, ProceduralMaterialSet } from './materials';
+import { buildFurniture, setFurnitureLit } from './burrow/furnitureModels';
 import { CollectibleType } from './types';
 import {
   BABY_HIDING_BUSHES,
   BRIGADE_POST_POS,
+  FURNITURE_SHOP_FRONT,
   ORDER_BOARD_POS,
   BRIDGE_X,
   BRIDGE_Z,
@@ -3072,8 +3074,143 @@ export function buildWorldEnvironment(
     group.add(g);
   };
 
+  // ---------------------------------------------------------------- Burrow & Bough
+  const buildFurnitureShop = (b: BuildingPlacement) => {
+    const g = new THREE.Group();
+    const bark = trackMat(new THREE.MeshStandardMaterial({ color: 0x7a5232, roughness: 0.95 }));
+    const barkDark = trackMat(new THREE.MeshStandardMaterial({ color: 0x5a3a22, roughness: 1 }));
+    const ring = trackMat(new THREE.MeshStandardMaterial({ color: 0xe2c79a, roughness: 0.85 }));
+    const leaf = trackMat(new THREE.MeshStandardMaterial({ color: 0x5f9b45, roughness: 0.8 }));
+    const leafLight = trackMat(new THREE.MeshStandardMaterial({ color: 0x7fb85a, roughness: 0.8 }));
+    const plank = materials.woodPlank;
+    const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = g) => {
+      const me = new THREE.Mesh(trackGeo(geo), m);
+      me.position.set(x, y, z);
+      me.castShadow = true;
+      me.receiveShadow = true;
+      parent.add(me);
+      return me;
+    };
+    // the great stump
+    const trunk = add(new THREE.CylinderGeometry(2.15, 2.5, 3.4, 28, 3), bark, 0, 1.7, 0);
+    void trunk;
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      const ridge = add(new THREE.BoxGeometry(0.22, 3.3, 0.24), barkDark, Math.sin(a) * 2.32, 1.65, Math.cos(a) * 2.32);
+      ridge.rotation.y = a;
+    }
+    // roots spreading out
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + 0.3;
+      if (Math.abs(a - Math.PI * 2) < 0.6 || a < 0.6) continue; // keep the door clear
+      const root = add(new THREE.CylinderGeometry(0.18, 0.4, 1.6, 8), bark, Math.sin(a) * 2.6, 0.25, Math.cos(a) * 2.6);
+      root.rotation.set(Math.cos(a) * 1.2, 0, -Math.sin(a) * 1.2);
+    }
+    // cut top with rings, then a big leafy "bough" canopy
+    add(new THREE.CylinderGeometry(2.16, 2.16, 0.08, 28), ring, 0, 3.42, 0);
+    const blobs: Array<[number, number, number, number, boolean]> = [
+      [0, 4.6, 0, 2.3, false], [-1.5, 4.1, 0.6, 1.4, true], [1.6, 4.2, -0.3, 1.5, false], [0.3, 4.3, 1.5, 1.3, true],
+      [-0.6, 5.4, -0.6, 1.4, true], [0.9, 5.2, 0.7, 1.1, false], [-1.2, 4.4, -1.4, 1.2, false],
+    ];
+    for (const [x, y, z, r, light] of blobs) add(organicBlob(r, 3, 0.12, x * 7 + z), light ? leafLight : leaf, x, y, z);
+    for (let i = 0; i < 9; i++) {
+      const a = i * 0.7;
+      add(new THREE.SphereGeometry(0.11, 8, 6), trackMat(new THREE.MeshStandardMaterial({ color: [0xe88a96, 0xf2c14a, 0xffffff][i % 3], roughness: 0.6 })), Math.cos(a) * 2.1, 4.1 + (i % 3) * 0.5, Math.sin(a) * 2.1);
+    }
+    // round door (front = +z)
+    add(new THREE.CircleGeometry(0.78, 28), trackMat(new THREE.MeshStandardMaterial({ color: 0xd9895b, roughness: 0.6 })), 0, 1.05, 2.46);
+    add(new THREE.TorusGeometry(0.8, 0.09, 8, 28), kitDarkWood, 0, 1.05, 2.48);
+    add(new THREE.SphereGeometry(0.07, 10, 8), trackMat(new THREE.MeshStandardMaterial({ color: 0xd4a650, metalness: 0.7, roughness: 0.3 })), 0.45, 1.0, 2.52);
+    // display windows either side
+    kitWindow(g, -1.45, 1.7, 1.9, -0.6, 0.85, 0.9, 0x6fae4a);
+    kitWindow(g, 1.45, 1.7, 1.9, 0.6, 0.85, 0.9, 0x6fae4a);
+    // porch deck with real furniture on show
+    const deck = add(new THREE.CylinderGeometry(3.3, 3.4, 0.16, 32, 1, false, -Math.PI * 0.42, Math.PI * 0.84), plank, 0, 0.08, 0);
+    void deck;
+    const show = (id: string, x: number, z: number, ry: number, sc = 1) => {
+      const m = buildFurniture(id);
+      setFurnitureLit(m, true);
+      m.group.position.set(x, 0.16, z);
+      m.group.rotation.y = ry;
+      m.group.scale.setScalar(sc);
+      m.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+      g.add(m.group);
+    };
+    show('rocking_chair', -2.05, 2.15, 0.7);
+    show('potted_fern', -1.0, 2.75, 0);
+    show('mushroom_lamp', 2.25, 1.8, -0.6, 0.85);
+    show('toy_chest', 1.25, 2.6, -0.3, 0.8);
+    // Maple's little counter + Maple herself
+    add(new THREE.BoxGeometry(1.2, 0.85, 0.5), kitDarkWood, 1.9, 0.58, 2.9).rotation.y = -0.5;
+    add(new THREE.BoxGeometry(1.32, 0.08, 0.6), plank, 1.9, 1.04, 2.9).rotation.y = -0.5;
+    const maple = buildHedgehog();
+    maple.position.set(2.55, 0.16, 3.25);
+    maple.rotation.y = -0.35;
+    g.add(maple);
+    // hanging sign "Burrow & Bough"
+    const signTex = trackTex(createSignLabelTexture('Burrow & Bough', 'Furniture · Maple'));
+    const arm = add(new THREE.BoxGeometry(0.12, 0.12, 1.4), kitDarkWood, -1.2, 2.95, 2.75);
+    void arm;
+    const sign = add(new THREE.PlaneGeometry(1.7, 0.64), trackMat(new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.8, side: THREE.DoubleSide })), -1.2, 2.45, 3.35);
+    sign.castShadow = false;
+    for (const sx of [-0.7, 0.7]) add(new THREE.CylinderGeometry(0.012, 0.012, 0.42, 4), kitIron, -1.2 + sx, 2.75, 3.35);
+    kitLantern(g, 0.95, 2.25, 2.62, false);
+    kitLantern(g, -0.95, 2.25, 2.62, false);
+    kitFlowerbed(g, -2.9, 0.05, 1.1, 0.8, 0.5);
+    kitBarrel(g, 2.95, 0.1, 1.0, 0.9);
+    g.position.set(b.x, getTerrainHeight(b.x, b.z), b.z);
+    g.rotation.y = b.rotation;
+    group.add(g);
+  };
+
+  // Maple the Hedgehog
+  function buildHedgehog(): THREE.Group {
+    const h = new THREE.Group();
+    const fur = trackMat(new THREE.MeshStandardMaterial({ color: 0xf1d9b8, roughness: 0.9 }));
+    const spine = trackMat(new THREE.MeshStandardMaterial({ color: 0x7a5232, roughness: 0.85 }));
+    const apron = trackMat(new THREE.MeshStandardMaterial({ color: 0x8cc6e3, roughness: 0.8 }));
+    const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
+      const me = new THREE.Mesh(trackGeo(geo), m);
+      me.position.set(x, y, z);
+      me.castShadow = true;
+      h.add(me);
+      return me;
+    };
+    const body = add(new THREE.SphereGeometry(0.42, 18, 14), fur, 0, 0.5, 0);
+    body.scale.set(1, 1.1, 0.95);
+    add(new THREE.SphereGeometry(0.32, 16, 12), fur, 0, 1.05, 0.05);
+    const snout = add(new THREE.ConeGeometry(0.14, 0.3, 12), fur, 0, 1.0, 0.38);
+    snout.rotation.x = Math.PI / 2;
+    add(new THREE.SphereGeometry(0.06, 10, 8), trackMat(new THREE.MeshStandardMaterial({ color: 0x2a1a12, roughness: 0.4 })), 0, 1.0, 0.54);
+    for (const sx of [-1, 1]) {
+      add(new THREE.SphereGeometry(0.045, 10, 8), trackMat(new THREE.MeshStandardMaterial({ color: 0x1a1010, roughness: 0.3 })), sx * 0.12, 1.13, 0.27);
+      add(new THREE.SphereGeometry(0.06, 10, 8), trackMat(new THREE.MeshStandardMaterial({ color: 0xf2a0b0, roughness: 0.7 })), sx * 0.2, 0.98, 0.25).scale.z = 0.4;
+      add(new THREE.SphereGeometry(0.08, 10, 8), fur, sx * 0.22, 1.32, -0.02);
+    }
+    // spines on the back and crown
+    for (let i = 0; i < 46; i++) {
+      const u = (i * 0.618) % 1;
+      const v = (i / 46);
+      const a = Math.PI * (0.25 + u * 1.5);
+      const el = -0.2 + v * 1.3;
+      const r = 0.44;
+      const x = Math.cos(a) * Math.cos(el) * r;
+      const y = 0.55 + Math.sin(el) * r * 1.25 + (v > 0.75 ? 0.25 : 0);
+      const z = -Math.abs(Math.sin(a)) * Math.cos(el) * r - 0.05;
+      const c = add(new THREE.ConeGeometry(0.06, 0.32, 6), spine, x, y, z);
+      c.lookAt(x * 3, y + (y - 0.6) * 2, z * 3 - 0.4);
+      c.rotateX(Math.PI / 2);
+    }
+    // apron + little paws
+    const ap = add(new THREE.SphereGeometry(0.36, 16, 12, -Math.PI / 2, Math.PI, 0.6, 1.6), apron, 0, 0.5, 0.06);
+    ap.scale.set(1, 1.05, 1);
+    for (const sx of [-1, 1]) add(new THREE.SphereGeometry(0.08, 10, 8), fur, sx * 0.34, 0.62, 0.22);
+    return h;
+  }
+
   for (const b of BUILDINGS) {
     if (b.kind === 'burrow') buildBurrow(b);
+    else if (b.kind === 'furniture_shop') buildFurnitureShop(b);
     else if (b.kind === 'cottage') buildCottage(b);
     else if (b.kind === 'stall') buildStall(b);
     else if (b.kind === 'well') buildWell(b);
@@ -5248,6 +5385,7 @@ export function buildWorldEnvironment(
   addGroundBeacon(0, -7, 3.7, 0x2fb85d);
   addGroundBeacon(ORDER_BOARD_POS.x, ORDER_BOARD_POS.z, 3.85, 0xf28c28);
   addGroundBeacon(BRIGADE_POST_POS.x, BRIGADE_POST_POS.z, 3.4, 0xe8455e);
+  addGroundBeacon(FURNITURE_SHOP_FRONT.x, FURNITURE_SHOP_FRONT.z, 2.2, 0xd9895b);
 
   // Eye-level painted Bunny Brigade banner on two posts with carrot bunting,
   // set just outside the ring and turned to face the path from the village
@@ -5667,6 +5805,22 @@ export function buildWorldEnvironment(
     }
   };
 
+  // gold Home Society plaque beside your burrow's front door (earned with an A review)
+  const burrowB = BUILDINGS.find((x) => x.id === 'player_burrow')!;
+  const plaque = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.62, 0.26, 0.05)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0xf2c14a, metalness: 0.85, roughness: 0.25, emissive: 0x5a3a08, emissiveIntensity: 0.45 })),
+  );
+  {
+    const fwd = 4.05 * (burrowB.scale ?? 1);
+    const px = burrowB.x + Math.sin(burrowB.rotation) * fwd + Math.cos(burrowB.rotation) * 1.05;
+    const pz = burrowB.z + Math.cos(burrowB.rotation) * fwd - Math.sin(burrowB.rotation) * 1.05;
+    plaque.position.set(px, getTerrainHeight(px, pz) + 1.55, pz);
+    plaque.rotation.y = burrowB.rotation;
+  }
+  plaque.visible = false;
+  group.add(plaque);
+
   return {
     group,
     triggerMushroomBounce,
@@ -5681,6 +5835,9 @@ export function buildWorldEnvironment(
     updateShaderUniforms,
     setGrassSway: (enabled: boolean) => {
       uWind.value = enabled ? 1 : 0;
+    },
+    setBurrowPlaque: (on: boolean) => {
+      plaque.visible = on;
     },
     update,
     dispose: () => {
