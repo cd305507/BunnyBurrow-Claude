@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildRiverScene } from './riverScene';
+import { chunkStaticInstances, makePropTiles } from './instanceChunks';
 import { warpPoint, warpTuples } from './layoutWarp';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createSignLabelTexture, ProceduralMaterialSet } from './materials';
@@ -5441,6 +5442,11 @@ export function buildWorldEnvironment(
     }
 
     riverScene.update(time, dt, riverPlayerX, riverPlayerZ);
+    propTileTimer -= dt;
+    if (propTileTimer <= 0) {
+      propTileTimer = 0.35;
+      propTiles.update(riverPlayerX, riverPlayerZ);
+    }
 
     for (const bm of bouncyMushrooms) {
       if (bm.bouncePhase > 0) {
@@ -5534,6 +5540,12 @@ export function buildWorldEnvironment(
   }
   plaque.visible = false;
   group.add(plaque);
+
+  // Performance: split static world-spanning instanced meshes into map tiles (skips off-screen tiles)
+  chunkStaticInstances(group, new Set(shrubsMeshRef ? [shrubsMeshRef] : []));
+  group.updateMatrixWorld(true);
+  const propTiles = makePropTiles(group, new Set<THREE.Object3D>([terrainMesh]));
+  let propTileTimer = 0;
 
   return {
     group,

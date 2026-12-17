@@ -811,6 +811,8 @@ export function createBabyBunnySystem(
       const dxP = playerPos.x - b.x;
       const dzP = playerPos.z - b.z;
       const distToPlayer = Math.hypot(dxP, dzP);
+      // far-away babies aren't drawn (they keep their place and state)
+      b.root.visible = distToPlayer < 95;
 
       // LOST STATE: sit, shiver gently, look around, soft pulsing "!" bubble from ~15m away
       if (b.mode === 'lost') {

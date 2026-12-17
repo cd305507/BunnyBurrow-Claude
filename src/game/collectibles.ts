@@ -454,6 +454,11 @@ export function createCollectiblesSystem(
         item.group.scale.setScalar(Math.max(0.05, popScale));
       }
 
+      // far-away pickups are hidden and skip their animation (big draw-call saving)
+      const farDx = playerPos.x - item.group.position.x, farDz = playerPos.z - item.group.position.z;
+      const far = item.def.interiorId ? false : farDx * farDx + farDz * farDz > 85 * 85;
+      item.group.visible = !far;
+      if (far) continue;
       item.model.rotation.y = time * 1.9 + item.phase;
       item.model.position.y = item.baseY + Math.sin(time * 2.8 + item.phase) * 0.14;
       const baseRingScale = item.def.type === 'clover' ? 1.38 : 1.0;

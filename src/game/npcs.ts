@@ -147,6 +147,9 @@ export function createNpcSystem(
       const dxPlayer = playerPos.x - npc.x;
       const dzPlayer = playerPos.z - npc.z;
       const distToPlayer = Math.hypot(dxPlayer, dzPlayer);
+      // villagers far away aren't drawn and pause their patrol
+      npc.rig.root.visible = distToPlayer < 95;
+      if (distToPlayer >= 95) continue;
 
       if (npc.talkTimer > 0) {
         npc.talkTimer = Math.max(0, npc.talkTimer - dt);

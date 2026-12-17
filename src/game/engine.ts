@@ -7,7 +7,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { bunnyAudio } from './audio';
 import { BOAT_TYPES, SPEEDBOAT_CARROTS, SPEEDBOAT_LEVEL, createBoatSystem } from './boats';
-import { riverAt, riverCurrent } from './river';
+import { DROP_INDEX, FALLS_INDEX, RIVER, riverAt, riverCurrent } from './river';
 import { TREE_APPLES, TREE_REGROW_MS, createOrchard, isRipe, nearestAppleSpot } from './orchard';
 import { BabyKeepOutZone, createBabyBunnySystem } from './babyBunnies';
 import { createBunnyRig } from './bunnyModel';
@@ -246,14 +246,16 @@ export function mountBunnyburrowEngine(
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.98;
-  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isLowPower ? 1.5 : 2));
+  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isLowPower ? 1.25 : 1.6));
   renderer.setSize(
     container.clientWidth || window.innerWidth,
     container.clientHeight || window.innerHeight,
   );
   renderer.shadowMap.enabled = !isSoftwareGl;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = isLowPower ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   renderer.domElement.style.display = 'block';
+  // Shader error checks force a GPU sync on every compile; only useful while developing
+  renderer.debug.checkShaderErrors = import.meta.env.DEV;
   renderer.domElement.style.width = '100%';
   renderer.domElement.style.height = '100%';
   renderer.domElement.style.touchAction = 'none';
@@ -318,8 +320,8 @@ export function mountBunnyburrowEngine(
   const camera = new THREE.PerspectiveCamera(54, aspect, 0.15, 340);
 
   // Post-processing: a subtle bloom so sun glints, lanterns and pollen softly glow.
-  // Skipped on software WebGL, where it would be too slow.
-  const composer = isSoftwareGl ? null : new EffectComposer(renderer);
+  // Skipped on software WebGL and phones, where it costs too much for a very subtle effect.
+  const composer = isSoftwareGl || isLowPower ? null : new EffectComposer(renderer);
   let bloomPass: UnrealBloomPass | null = null;
   if (composer) {
     composer.setPixelRatio(renderer.getPixelRatio());
@@ -402,6 +404,31 @@ export function mountBunnyburrowEngine(
         b.x = x; b.z = z; b.yaw = yaw; b.vrx = Math.sin(yaw) * 8; b.vrz = Math.cos(yaw) * 8;
         b.y = riverAt(x, z)?.sample.y ?? b.y;
         return true;
+      },
+      calls: () => {
+        const out: Record<string, number> = {};
+        scene.children.forEach((top, ti) => {
+          let n = 0;
+          top.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.visible) n++; });
+          out[`${ti}:${top.name || top.type}:${top.children.length}`] = n;
+        });
+        return Object.entries(out).sort((a, b) => b[1] - a[1]).slice(0, 14);
+      },
+      tris: () => {
+        const out: Record<string, number> = {};
+        scene.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh || !m.visible) return;
+          const g = m.geometry;
+          const per = (g.index ? g.index.count : g.attributes.position.count) / 3;
+          const n = (m as unknown as THREE.InstancedMesh).isInstancedMesh ? (m as unknown as THREE.InstancedMesh).count : 1;
+          let p: THREE.Object3D | null = m;
+          const path: string[] = [];
+          while (p && p !== scene) { path.push(p.name || p.type); p = p.parent; }
+          const key = `${(m as unknown as THREE.InstancedMesh).isInstancedMesh ? 'INST ' : ''}${path.slice(-2).join('/')}:${per}`;
+          out[key] = (out[key] ?? 0) + per * n;
+        });
+        return Object.entries(out).sort((a, b) => b[1] - a[1]).slice(0, 25);
       },
       cam: (pitch: number, dist: number) => { cameraPitch = pitch; cameraDistance = dist; testCamLock = true; },
       state: () => {
@@ -2114,13 +2141,50 @@ export function mountBunnyburrowEngine(
     if (!f || currentInterior) return null;
     return f.maps.find((m) => Math.hypot(playerPos.x - m.x, playerPos.z - m.z) <= 2.6) ?? null;
   };
+  /**
+   * Fish in any waterway: from a bank (water within a short cast) or from a boat out on
+   * open water. Where you are picks the fishing ground.
+   */
+  const waterFishingSpot = (): { id: 'pond' | 'brook' | 'falls' | 'grotto'; label: string } | null => {
+    if (currentInterior) return null;
+    let wx = NaN, wz = NaN;
+    if (ridingBoat && boats.riding) {
+      wx = boats.riding.x; wz = boats.riding.z;
+    } else if (!isSwimming) {
+      let best = Infinity;
+      for (const r of [1.2, 2.2, 3.2]) {
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2;
+          const x = playerPos.x + Math.sin(a) * r, z = playerPos.z + Math.cos(a) * r;
+          const w = waterHere(x, z);
+          if (w && w.depth > 0.35 && r < best) { best = r; wx = x; wz = z; }
+        }
+        if (best < Infinity) break;
+      }
+    }
+    if (!Number.isFinite(wx)) return null;
+    const hit = riverAt(wx, wz);
+    if (getPondOffset(wx, wz) < -0.05 || (hit && hit.index < 0)) return { id: 'pond', label: 'Fish Dragonfly Pond' };
+    if (!hit) return null;
+    if (hit.sample.feature === 'tunnel') return { id: 'grotto', label: 'Fish the Glowcap Tunnel' };
+    const nearFalls = [RIVER[FALLS_INDEX + 1], RIVER[DROP_INDEX]].some((r) => Math.hypot(r.x - wx, r.z - wz) < 28);
+    if (nearFalls || hit.sample.feature === 'rapids') return { id: 'falls', label: 'Fish the falls & rapids' };
+    return { id: 'brook', label: 'Fish the Bramble River' };
+  };
+
   /** Returns true if the interaction was a fishing one. */
   const tryFishingInteract = (): boolean => {
     if (currentInterior) return false;
     const map = nearbyDigMap();
     if (map) { openFishing(`dig:${map.id}`); return true; }
     const place = nearestFishingPlace(playerPos.x, playerPos.z);
-    if (!place) return false;
+    if (!place) {
+      const water = lastPromptKind === 'fishing' ? waterFishingSpot() : null;
+      if (!water) return false;
+      if (!fishingSave().hasRod) { emitToast({ kind: 'info', title: 'You need a fishing rod', subtitle: "Oliver at the market stall has a free one for you!" }); return true; }
+      openFishing(water.id);
+      return true;
+    }
     if (place.id === 'ice_sign') { emitToast({ kind: 'info', title: 'Ice fishing coming soon', subtitle: 'Pebble Peak is still frozen solid. Check back later!' }); return true; }
     if (!fishingSave().hasRod) { emitToast({ kind: 'info', title: 'You need a fishing rod', subtitle: "Oliver at the market stall has a free one for you!" }); return true; }
     openFishing(place.id);
@@ -2577,6 +2641,7 @@ export function mountBunnyburrowEngine(
 
   const handleInteract = () => {
     if (ridingBoat) {
+      if (lastPromptKind === 'fishing' && tryFishingInteract()) return;
       hopOutOfBoat();
       return;
     }
@@ -3652,14 +3717,17 @@ export function mountBunnyburrowEngine(
     // Boats: riding always shows Hop out; otherwise a parked boat nearby offers Hop in
     if (!currentInterior && ridingBoat && boats.riding) {
       const spot = boats.hopOutSpot(boats.riding);
-      nearbyInteractable = {
-        id: 'boat_hop_out',
-        kind: 'boat',
-        label: spot ? `Hop out of the ${BOAT_TYPES[boats.riding.kind].name}` : `${BOAT_TYPES[boats.riding.kind].name} · steer to a bank or dock to hop out`,
-        actionShort: 'Hop out',
-        description: 'Shift / Boost to go fast',
-        canAct: !!spot,
-      };
+      const fishHere = !spot ? waterFishingSpot() : null;
+      nearbyInteractable = fishHere
+        ? { id: `fishing_boat_${fishHere.id}`, kind: 'fishing', label: `${fishHere.label} from your boat`, actionShort: 'Cast line', description: saveState.fishing?.hasRod ? 'Steer to a bank to hop out' : 'Get a free rod from Oliver first', canAct: true }
+        : {
+            id: 'boat_hop_out',
+            kind: 'boat',
+            label: `Hop out of the ${BOAT_TYPES[boats.riding.kind].name}`,
+            actionShort: 'Hop out',
+            description: 'Shift / Boost to go fast',
+            canAct: true,
+          };
     } else if (!currentInterior && !nearbyInteractable && nearbyApples()) {
       const ap = nearbyApples()!;
       nearbyInteractable = {
@@ -3683,6 +3751,12 @@ export function mountBunnyburrowEngine(
           description: t.blurb,
           canAct: !locked || saveState.carrots >= SPEEDBOAT_CARROTS,
         };
+      }
+    }
+    if (!currentInterior && !ridingBoat && !nearbyInteractable) {
+      const fishHere = waterFishingSpot();
+      if (fishHere) {
+        nearbyInteractable = { id: `fishing_water_${fishHere.id}`, kind: 'fishing', label: fishHere.label, actionShort: 'Cast line', description: saveState.fishing?.hasRod ? 'Cast from any bank, any time' : 'Get a free rod from Oliver first', canAct: true };
       }
     }
     lastPromptKind = nearbyInteractable?.kind ?? null;
@@ -3773,6 +3847,13 @@ export function mountBunnyburrowEngine(
   };
 
   pushHudSnapshot(false);
+
+  // Compile every shader up front so walking into a new area doesn't hitch
+  if (!isSoftwareGl) {
+    const precompile = (renderer as unknown as { compileAsync?: (s: THREE.Object3D, c: THREE.Camera) => Promise<unknown> }).compileAsync;
+    if (precompile) void precompile.call(renderer, scene, camera).catch(() => {});
+    else renderer.compile(scene, camera);
+  }
 
   let pausedFrames = 0;
   const tick = () => {
@@ -4415,6 +4496,9 @@ export function mountBunnyburrowEngine(
       npcs.group.visible = !currentInterior;
       costumeBubbles.group.visible = !currentInterior;
       reactiveWorld.group.visible = !currentInterior;
+      // only draw the side of the world you're in
+      worldEnv.group.visible = !currentInterior;
+      interiors.group.visible = !!currentInterior;
 
       // Build polite keep-out zones around Order Board, Garden, Villagers, & Doors so village babies step clear
       const keepOutZones: BabyKeepOutZone[] = [
