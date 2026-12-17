@@ -879,6 +879,7 @@ export default function App() {
           onPlantSeed={handlePlantGardenSeed}
           onBuySeed={handleBuyGardenSeed}
           onUnlockPatches={handleUnlockGardenPatches}
+          onOpenTackle={() => { setFishingTarget('shop'); setActiveModal('fishing'); }}
           onClose={() => setActiveModal('none')}
         />
       )}

@@ -28,6 +28,8 @@ interface GardenModalProps {
   onPlantSeed: (patchId: number, seedId: GardenSeedId) => boolean;
   onBuySeed: (seedId: GardenSeedId, qty?: number) => boolean;
   onUnlockPatches: () => boolean;
+  /** Opens Oliver's fishing tackle (free Twig Rod, rods, bait, bobbers). */
+  onOpenTackle?: () => void;
   onClose: () => void;
 }
 
@@ -49,6 +51,7 @@ export const GardenModal: React.FC<GardenModalProps> = ({
   onPlantSeed,
   onBuySeed,
   onUnlockPatches,
+  onOpenTackle,
   onClose,
 }) => {
   const [tab, setTab] = useState<'plant' | 'shop'>(mode);
@@ -122,6 +125,11 @@ export const GardenModal: React.FC<GardenModalProps> = ({
 
         {/* Body */}
         <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-5">
+          {tab === 'shop' && onOpenTackle && (
+            <button onClick={onOpenTackle} className="w-full rounded-2xl border border-[#7fb8d8] bg-[#e6f4fb] px-4 py-3 text-left text-sm font-extrabold text-[#2f5f7a] shadow-sm active:scale-[0.99]">
+              🎣 Oliver&apos;s Tackle: free Twig Rod, rods, bait &amp; bobbers →
+            </button>
+          )}
           {tab === 'plant' ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#dcecd6] bg-[#f6fcf3] px-3.5 py-2.5 text-xs font-semibold text-[#315a3f]">

@@ -39,7 +39,7 @@ const btnSoft = `${btn} bg-white/80 text-[#5a3a22]`;
 export function FishingModal({ target, getSave, commitFishing, onClose }: Props) {
   const isDig = target.startsWith('dig:');
   const [spot, setSpot] = useState<SpotId>(isDig ? 'pond' : ((target as SpotId) in SPOTS ? (target as SpotId) : 'pond'));
-  const [tab, setTab] = useState<Tab>(isDig ? 'fish' : 'fish');
+  const [tab, setTab] = useState<Tab>(target === 'shop' ? 'shop' : 'fish');
   const [, force] = useState(0);
   const rerender = () => force((n) => n + 1);
   const save = () => normalizeFishing(getSave().fishing);
