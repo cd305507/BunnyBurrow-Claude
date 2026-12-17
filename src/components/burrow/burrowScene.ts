@@ -1310,12 +1310,15 @@ export function createBurrowScene(container: HTMLElement, opts: { lowPower: bool
     }
     const vfov = (camera.fov * Math.PI) / 180;
     const hTan = Math.tan(vfov / 2) * aspect;
-    const fitW = Math.min(w + 1.4, aspect < 0.8 ? 6.8 : w + 1.4);
-    const dist = Math.max(8.5, fitW / 2 / hTan + d * 0.35);
-    const span = Math.max(0, w - fitW + 1.4);
-    const lookX = span > 0 ? THREE.MathUtils.clamp(pos.x, fitW / 2 - 0.7, w - fitW / 2 + 0.7) : w / 2;
-    outLook.set(lookX, 0.9, d * 0.46);
-    outPos.set(lookX, 0.9 + dist * 0.62, d * 0.46 + dist * 0.78);
+    const portrait = aspect < 0.8;
+    // phones: show ~5.5 m across and follow the bunny; wider screens fit the whole room
+    const fitW = portrait ? Math.min(w + 0.6, 5.6) : w + 1.4;
+    const dist = portrait ? Math.max(6.5, fitW / 2 / hTan) : Math.max(8.5, fitW / 2 / hTan + d * 0.35);
+    const span = Math.max(0, w + (portrait ? 0.6 : 1.4) - fitW);
+    const lookX = span > 0 ? THREE.MathUtils.clamp(pos.x, fitW / 2 - 0.3, w - fitW / 2 + 0.3) : w / 2;
+    const lookZ = portrait ? THREE.MathUtils.clamp(pos.z, d * 0.35, d * 0.6) : d * 0.46;
+    outLook.set(lookX, 0.7, lookZ);
+    outPos.set(lookX, 0.7 + dist * (portrait ? 0.8 : 0.62), lookZ + dist * (portrait ? 0.6 : 0.78));
   }
 
   // ------------------------------------------------------------------------
@@ -1543,7 +1546,7 @@ export function createBurrowScene(container: HTMLElement, opts: { lowPower: bool
     composer.setSize(w, h);
     bloom.resolution.set(w / 2, h / 2);
     camera.aspect = w / h;
-    camera.fov = w / h < 0.8 ? 50 : 40;
+    camera.fov = w / h < 0.8 ? 60 : 40;
     camera.updateProjectionMatrix();
   }
   resize();

@@ -654,7 +654,7 @@ export function BurrowModal({ getSave, commitBurrow, appearance, onCustomize, on
 
       {/* visitor bubbles */}
       {bubbles.map((b) => (
-        <div key={b.id} className="pointer-events-none absolute z-[3] -translate-x-1/2 -translate-y-full" style={{ left: b.x, top: b.y - 6 }}>
+        <div key={b.id} className="pointer-events-none absolute z-[3] -translate-x-1/2 -translate-y-full" style={{ left: Math.min(Math.max(b.x, 118), (mountRef.current?.clientWidth ?? 400) - 118), top: Math.max(b.y - 6, 150) }}>
           <div className="max-w-[220px] rounded-2xl border-2 border-[#e7d2b0] bg-white px-3 py-2 text-xs font-bold text-[#4a2c14] shadow-xl sm:text-sm">
             <div className="text-[10px] font-black uppercase tracking-wide text-[#b0703a]">{b.name}</div>
             {b.text}
