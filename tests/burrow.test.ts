@@ -114,3 +114,83 @@ t('nightly upkeep: gift mail, review only on a new day, milestones once', () => 
   D.claimMail(b, 'rate_A'); assert.ok(b.finishes.includes('wall_gold_damask') && D.hasGoldPlaque(b));
 });
 console.log(`\n${pass} test groups passed`);
+
+// ---------------------------------------------------------------- decorate edits
+import * as E from '../src/game/burrow/burrowEdit.ts';
+t('decorate: place, move with items on top, rotate, put away, finishes, undo/redo', () => {
+  const b = D.defaultBurrow();
+  const h = new E.EditHistory();
+  h.push(b);
+  const tbl = E.placeFromInventory(b, 'living', 'cottage_table', { x: 2, z: 2 });
+  assert.ok(tbl.ok && b.inventory.cottage_table === undefined);
+  h.push(b);
+  const lamp = E.placeFromInventory(b, 'living', 'cottage_lamp', { x: 3, z: 2 });
+  assert.ok(lamp.ok);
+  const L = () => b.rooms.living!.items.find((i) => i.itemId === 'cottage_lamp')!;
+  assert.ok(L().onSurface, 'lamp on the table');
+  h.push(b);
+  assert.ok(E.moveItem(b, 'living', (tbl as any).uid, 4, 4).ok);
+  assert.deepEqual([L().x, L().z], [5, 4], 'lamp travelled with the table');
+  h.push(b);
+  const rr = E.rotateItem(b, 'living', (tbl as any).uid);
+  assert.ok(rr.ok);
+  const T = b.rooms.living!.items.find((i) => i.itemId === 'cottage_table')!;
+  assert.equal(T.rot, 1);
+  // after rotating a 2x1 table the lamp either still sits on it or went back to storage
+  const lampNow = b.rooms.living!.items.find((i) => i.itemId === 'cottage_lamp');
+  assert.ok(lampNow ? lampNow.onSurface && D.canPlace('living', b.rooms.living!.items.filter((i) => i !== lampNow), lampNow).ok : b.inventory.cottage_lamp === 1);
+  h.push(b);
+  assert.ok(E.putAway(b, 'living', T.uid).ok);
+  assert.equal(b.rooms.living!.items.length, 0);
+  assert.equal(b.inventory.cottage_table, 1);
+  assert.equal(b.inventory.cottage_lamp, 1, 'table and lamp both back in storage');
+  assert.ok(!E.applyFinish(b, 'living', 'wallpaper', 'wall_ivy').ok, 'must own it');
+  b.finishes.push('wall_ivy');
+  h.push(b);
+  assert.ok(E.applyFinish(b, 'living', 'wallpaper', 'wall_ivy').ok);
+  // undo everything back to empty, then redo
+  let n = 0; while (h.undo(b)) n++;
+  assert.equal(n, 6);
+  assert.equal(b.rooms.living!.items.length, 0);
+  assert.equal(b.inventory.cottage_table, 1);
+  const count = () => b.rooms.living!.items.length as number;
+  assert.ok(h.redo(b) && count() === 1, 'redo the table');
+  assert.ok(h.redo(b) && count() === 2, 'redo the lamp');
+  // uids stay unique after undo/redo
+  const p2 = E.placeFromInventory(b, 'living', 'potted_fern');
+  assert.ok(p2.ok);
+  const uids = b.rooms.living!.items.map((i) => i.uid);
+  assert.equal(new Set(uids).size, uids.length);
+});
+t('decorate: cannot place without stock, overlapping, or in the doorway; full room says so', () => {
+  const b = D.defaultBurrow();
+  assert.ok(!E.placeFromInventory(b, 'living', 'log_sofa').ok);
+  E.placeFromInventory(b, 'living', 'cottage_chair', { x: 4, z: 4 });
+  b.inventory.cottage_chair = 1;
+  const r = E.placeFromInventory(b, 'living', 'cottage_chair', { x: 4, z: 4 });
+  assert.ok(r.ok);
+  const c2 = b.rooms.living!.items.find((i) => i.uid === (r as any).uid)!;
+  assert.ok(!(c2.x === 4 && c2.z === 4), 'overlap avoided by moving to a free spot');
+  assert.ok(!E.moveItem(b, 'living', c2.uid, 4, 4).ok, 'moving onto another item is refused');
+  assert.ok(!E.moveItem(b, 'living', c2.uid, 8, 0).ok, 'stairs cell refused');
+  b.inventory.cottage_chair = 99;
+  let placed = 0; while (E.placeFromInventory(b, 'bath', 'cottage_chair').ok) placed++;
+  assert.ok(placed > 20 && placed < 30, 'bath fills up: ' + placed);
+  const full = E.placeFromInventory(b, 'bath', 'cottage_chair');
+  assert.ok(!full.ok && /No room/.test((full as any).reason));
+});
+t('save round-trip keeps layouts, rotations, inventory, catalog and dug rooms', () => {
+  const b = D.defaultBurrow();
+  b.dug.push('kitchen');
+  E.placeFromInventory(b, 'living', 'cottage_table', { x: 1, z: 1, rot: 1 });
+  E.placeFromInventory(b, 'living', 'carrot_mug', { x: 1, z: 1 });
+  b.finishes.push('floor_planks'); E.applyFinish(b, 'living', 'flooring', 'floor_planks');
+  const json = JSON.parse(JSON.stringify({ burrow: b }));
+  const back = D.normalizeBurrow(json.burrow);
+  assert.deepEqual(back.rooms.living, b.rooms.living);
+  assert.deepEqual(back.inventory, b.inventory);
+  assert.deepEqual(back.dug.sort(), b.dug.sort());
+  assert.ok(back.rooms.kitchen && back.rooms.kitchen.items.length === 0);
+  assert.equal(back.nextUid, b.nextUid);
+});
+console.log(`${pass} test groups passed (with edits)`);

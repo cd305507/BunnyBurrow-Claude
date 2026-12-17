@@ -78,6 +78,10 @@ export const BURROW_EXITS: ExitDef[] = [
   { room: 'crystal', to: 'treasure', kind: 'secret', cx: 9, cz: 4, side: 'e' },
   { room: 'treasure', to: 'crystal', kind: 'secret', cx: 0, cz: 2, side: 'w' },
 ];
+/** Cells kept clear for fixtures (the round front door in the Entry Nook). */
+export const RESERVED_CELLS: Partial<Record<BurrowRoomId, Array<[number, number]>>> = {
+  entry: [[2, 0], [3, 0]],
+};
 export const exitsOf = (room: BurrowRoomId) => BURROW_EXITS.filter((e) => e.room === room);
 export const neighborsOf = (room: BurrowRoomId) => [...new Set(exitsOf(room).map((e) => e.to))];
 
@@ -437,7 +441,7 @@ export function canPlace(roomId: BurrowRoomId, items: PlacedItem[], cand: { uid?
   for (const [x, z] of cells) if (x < 0 || z < 0 || x >= room.w || z >= room.d) return { ok: false, reason: "Doesn't fit here" };
   const others = items.filter((it) => it.uid !== cand.uid);
   const key = (x: number, z: number) => `${x},${z}`;
-  const exitCells = new Set(exitsOf(roomId).map((e) => key(e.cx, e.cz)));
+  const exitCells = new Set([...exitsOf(roomId).map((e) => key(e.cx, e.cz)), ...(RESERVED_CELLS[roomId] ?? []).map(([x, z]) => key(x, z))]);
   if (!def.rug && cells.some(([x, z]) => exitCells.has(key(x, z)))) return { ok: false, reason: 'Keep the doorway clear' };
   const rugCells = new Set<string>();
   const floorCells = new Set<string>();

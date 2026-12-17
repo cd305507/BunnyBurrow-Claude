@@ -24,6 +24,16 @@ class BunnyAudio {
     }
   }
 
+  /** Shared output for the burrow gramophone (null until audio is unlocked). */
+  public getMusicBus(): { ctx: AudioContext; out: GainNode } | null {
+    if (!this.ctx || !this.masterGain) return null;
+    return { ctx: this.ctx, out: this.masterGain };
+  }
+
+  public isSoundOn(): boolean {
+    return this.settings.soundEnabled;
+  }
+
   public unlock(): void {
     if (!this.ctx) {
       const AudioCtx =
