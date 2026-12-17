@@ -166,8 +166,6 @@ export interface BunnyburrowEngine {
   executeMerchantTrade: (offer: MerchantTradeOffer) => boolean;
   /** Apply a burrow change, paying carrots/golden carrots (negative = receive). False if unaffordable. */
   commitBurrow: (next: BurrowSave, cost?: { carrots?: number; golden?: number; xp?: number }) => boolean;
-  /** Temporary A/B grass comparison ('old' = 3D clump grass, 'new' = painterly meadow) */
-  setGrassMode: (mode: 'old' | 'new') => void;
   regrowCountryside: () => number;
   getSaveData: () => SaveData;
   loadSave: (nextSave: SaveData) => void;
@@ -339,7 +337,6 @@ export function mountBunnyburrowEngine(
   const worldEnv = buildWorldEnvironment(materials, { lowPower: isLowPower });
   worldEnv.setCompletedQuests(saveState.completedQuests);
   worldEnv.setGrassSway(saveState.settings.swayingGrassEnabled !== false);
-  if (saveState.settings.grassQuality) worldEnv.setGrassQuality(saveState.settings.grassQuality);
   worldEnv.setBurrowPlaque?.(!!saveState.burrow?.rewardsClaimed.includes('rate_A'));
   scene.add(worldEnv.group);
 
@@ -4225,7 +4222,6 @@ export function mountBunnyburrowEngine(
       saveState.settings = { ...settings };
       bunnyAudio.updateSettings(settings);
       worldEnv.setGrassSway(settings.swayingGrassEnabled !== false);
-      worldEnv.setGrassQuality(settings.grassQuality ?? (isLowPower ? 'light' : 'balanced'));
       persistProgress(false);
     },
     setVirtualMove: (x, y, sprint = false) => {
@@ -4374,10 +4370,6 @@ export function mountBunnyburrowEngine(
       worldEvents.triggerNextWorldEvent(kind);
       saveState.trackedGoalId = 'active_world_event';
       pushHudSnapshot(false);
-    },
-    setGrassMode: (mode) => {
-      worldEnv.setGrassMode(mode);
-      paused && (pausedFrames = 0);
     },
     commitBurrow: (next, cost = {}) => {
       const c = Math.round(cost.carrots ?? 0);

@@ -277,27 +277,8 @@ export function PauseModal({
             </button>
           </div>
 
-          <div className="flex items-center justify-between gap-2 rounded-2xl border-2 border-[#dceee3] bg-white px-4 py-3">
-            <span className="text-xs font-extrabold">Grass Detail</span>
-            <div className="flex gap-1">
-              {(['light', 'balanced', 'best'] as const).map((q) => {
-                const cur = settings.grassQuality ?? ((window.matchMedia?.('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 600) ? 'light' : 'balanced');
-                return (
-                  <button
-                    key={q}
-                    type="button"
-                    onClick={() => onUpdateSettings({ ...settings, grassQuality: q })}
-                    className={`rounded-xl px-2.5 py-1 text-xs font-extrabold capitalize transition-colors ${cur === q ? 'bg-[#2fb85d] text-white' : 'bg-[#e9f2ec] text-[#557562]'}`}
-                  >
-                    {q}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
           <div className="flex items-center justify-between rounded-2xl border-2 border-[#dceee3] bg-white px-4 py-3">
-            <span className="text-xs font-extrabold">Swaying Grass</span>
+            <span className="text-xs font-extrabold">Swaying Flowers</span>
             <button
               type="button"
               onClick={() =>

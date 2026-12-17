@@ -9,9 +9,9 @@ export interface ProceduralMaterialSet {
   thatchWarm: THREE.MeshStandardMaterial;
   furTex: THREE.CanvasTexture;
   grassTurfMap: THREE.CanvasTexture;
-  /** A/B 'New' grass mode: soft painterly meadow ground */
+  /** Soft painterly meadow ground (the game's grass) */
   meadowPaintMap: THREE.CanvasTexture;
-  /** A/B 'New' grass mode: painterly rocky ground for the grey ridge */
+  /** Painterly rocky ground for the grey ridge */
   rockGroundMap: THREE.CanvasTexture;
   dirtMap: THREE.CanvasTexture;
   cobbleMap: THREE.CanvasTexture;
@@ -391,7 +391,7 @@ export function createProceduralMaterials(
   );
   textures.push(grassTurfMap);
 
-  // ---- A/B test "New" grass: smooth painterly meadow (no speckles, low contrast) ----
+  // ---- Smooth painterly meadow (no speckles, low contrast) ----
   const meadowPaintMap = makeCanvasTexture(
     1024,
     (ctx, s) => {
@@ -459,7 +459,7 @@ export function createProceduralMaterials(
   );
   textures.push(meadowPaintMap);
 
-  // ---- A/B test "New" grass: painterly rocky ground (for the grey ridge) ----
+  // ---- Painterly rocky ground (for the grey ridge) ----
   const rockGroundMap = makeCanvasTexture(
     1024,
     (ctx, s) => {

@@ -80,7 +80,6 @@ export interface GameSettings {
   controlScheme: ControlScheme;
   glowEnabled?: boolean; // soft bloom on highlights (default on)
   swayingGrassEnabled?: boolean; // wind sway on grass & flowers (default on)
-  grassQuality?: 'light' | 'balanced' | 'best'; // grass density (default: light on phones, balanced elsewhere)
 }
 
 export type CollectibleType =
