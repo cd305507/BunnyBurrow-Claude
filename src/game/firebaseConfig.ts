@@ -2,12 +2,12 @@
 // These values identify the project; they are not secrets. Access to the
 // data is controlled by firestore.rules.
 export const firebaseConfig = {
-  apiKey: '',
+  apiKey: 'AIzaSyB5e8Z6E9ISQGm6VvH3Ap4wSp5bIFYeEDg',
   authDomain: 'bunnyburrowgame.firebaseapp.com',
   projectId: 'bunnyburrowgame',
   storageBucket: 'bunnyburrowgame.firebasestorage.app',
-  messagingSenderId: '',
-  appId: '',
+  messagingSenderId: '181221642789',
+  appId: '1:181221642789:web:42fc53a77c1715ed1da5cc',
 };
 
 // Google sign-in and the live scoreboard only run where Google allows them:
