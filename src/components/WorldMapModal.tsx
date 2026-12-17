@@ -38,6 +38,7 @@ import {
   formatQuestCost,
   getRegionAt,
 } from '../game/worldData';
+import { warpPoint } from '../game/layoutWarp';
 import { POND_CHANNEL, RIVER, RIVER_BRIDGES, RIVER_DOCKS } from '../game/river';
 
 interface WorldMapModalProps {
@@ -72,7 +73,7 @@ export function WorldMapModal({ hud, onSelectGoal, onClose }: WorldMapModalProps
 
   const width = 500;
   const height = 500;
-  const worldSpan = 290;
+  const worldSpan = 356;
 
   const toX = (wx: number) => width / 2 + (wx / worldSpan) * width;
   const toY = (wz: number) => height / 2 + (wz / worldSpan) * height;
@@ -317,19 +318,19 @@ export function WorldMapModal({ hud, onSelectGoal, onClose }: WorldMapModalProps
 
               <g mask="url(#worldmap-explored-mask)">
                 {/* 5 Countryside Regions */}
-                <circle cx={toX(-56)} cy={toY(-56)} r={96} fill="#315c3a" />
-                <circle cx={toX(72)} cy={toY(-52)} r={92} fill="#88c273" />
-                <circle cx={toX(60)} cy={toY(18)} r={98} fill="#76bd55" />
-                <circle cx={toX(-56)} cy={toY(64)} r={94} fill="#5e966c" />
-                <circle cx={toX(0)} cy={toY(-2)} r={56} fill="#66aa56" />
+                <circle cx={toX(warpPoint(-56, -56).x)} cy={toY(warpPoint(-56, -56).z)} r={96} fill="#315c3a" />
+                <circle cx={toX(warpPoint(72, -52).x)} cy={toY(warpPoint(72, -52).z)} r={92} fill="#88c273" />
+                <circle cx={toX(warpPoint(60, 18).x)} cy={toY(warpPoint(60, 18).z)} r={98} fill="#76bd55" />
+                <circle cx={toX(warpPoint(-56, 64).x)} cy={toY(warpPoint(-56, 64).z)} r={94} fill="#5e966c" />
+                <circle cx={toX(warpPoint(0, -2).x)} cy={toY(warpPoint(0, -2).z)} r={56} fill="#66aa56" />
 
                 {/* Dirt Paths */}
-                <line x1={toX(0)} y1={toY(12)} x2={toX(0)} y2={toY(-8)} stroke="#d5b37c" strokeWidth={6} strokeLinecap="round" />
-                <line x1={toX(-8)} y1={toY(-6)} x2={toX(72)} y2={toY(-2)} stroke="#d5b37c" strokeWidth={5.5} strokeLinecap="round" />
-                <line x1={toX(-2)} y1={toY(-8)} x2={toX(-38)} y2={toY(-52)} stroke="#d5b37c" strokeWidth={5} strokeLinecap="round" />
-                <line x1={toX(10)} y1={toY(-10)} x2={toX(NORTH_BRIDGE_X)} y2={toY(NORTH_BRIDGE_Z)} stroke="#d5b37c" strokeWidth={5} strokeLinecap="round" />
-                <line x1={toX(NORTH_BRIDGE_X)} y1={toY(NORTH_BRIDGE_Z)} x2={toX(80)} y2={toY(-44)} stroke="#d5b37c" strokeWidth={5} strokeLinecap="round" />
-                <line x1={toX(-8)} y1={toY(6)} x2={toX(-54)} y2={toY(62)} stroke="#d5b37c" strokeWidth={5} strokeLinecap="round" />
+                <line x1={toX(warpPoint(0, 12).x)} y1={toY(warpPoint(0, 12).z)} x2={toX(warpPoint(0, -8).x)} y2={toY(warpPoint(0, -8).z)} stroke="#d5b37c" strokeWidth={6} strokeLinecap="round" />
+                <line x1={toX(warpPoint(-8, -6).x)} y1={toY(warpPoint(-8, -6).z)} x2={toX(warpPoint(72, -2).x)} y2={toY(warpPoint(72, -2).z)} stroke="#d5b37c" strokeWidth={5.5} strokeLinecap="round" />
+                <line x1={toX(warpPoint(-2, -8).x)} y1={toY(warpPoint(-2, -8).z)} x2={toX(warpPoint(-38, -52).x)} y2={toY(warpPoint(-38, -52).z)} stroke="#d5b37c" strokeWidth={5} strokeLinecap="round" />
+                <line x1={toX(warpPoint(10, -10).x)} y1={toY(warpPoint(10, -10).z)} x2={toX(NORTH_BRIDGE_X)} y2={toY(NORTH_BRIDGE_Z)} stroke="#d5b37c" strokeWidth={5} strokeLinecap="round" />
+                <line x1={toX(NORTH_BRIDGE_X)} y1={toY(NORTH_BRIDGE_Z)} x2={toX(warpPoint(80, -44).x)} y2={toY(warpPoint(80, -44).z)} stroke="#d5b37c" strokeWidth={5} strokeLinecap="round" />
+                <line x1={toX(warpPoint(-8, 6).x)} y1={toY(warpPoint(-8, 6).z)} x2={toX(warpPoint(-54, 62).x)} y2={toY(warpPoint(-54, 62).z)} stroke="#d5b37c" strokeWidth={5} strokeLinecap="round" />
 
                 {/* Brook & Timber Bridges */}
                 <polyline points={streamPts.join(' ')} fill="none" stroke="#57bce0" strokeWidth={Math.max(6, toX(12) - toX(0))} strokeLinecap="round" strokeLinejoin="round" />

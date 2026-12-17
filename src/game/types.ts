@@ -788,20 +788,42 @@ export const LEVEL_TITLES = [
   'Emerald Guardian',
   'Grand Burrow Champion',
   'Valley Luminary',
+  // levels 17-99, a new title every 7 levels
+  'Moonlit Explorer',
+  'Riverboat Captain',
+  'Mountain Rambler',
+  'Wildflower Sage',
+  'Hearth Hero',
+  'Thunderhop Ace',
+  'Lantern Bearer',
+  'Comet Chaser',
+  'Aurora Hopper',
+  'Grand Meadow Marshal',
+  'Keeper of Cloverfield',
+  // level 100
+  'Legend of Bunnyburrow',
 ];
+export const MAX_LEVEL = 100;
+
+/** Title for a level: one per level up to 16, then a new one every 7 levels, and a final title at 100. */
+export function levelTitleFor(level: number): string {
+  if (level >= MAX_LEVEL) return LEVEL_TITLES[LEVEL_TITLES.length - 1];
+  if (level <= 16) return LEVEL_TITLES[Math.max(0, level - 1)];
+  return LEVEL_TITLES[Math.min(LEVEL_TITLES.length - 2, 15 + Math.floor((level - 16) / 7))];
+}
 
 export function getLevelInfo(totalXp: number, rescuedBabiesCount = 0): LevelInfo {
   let level = 1;
   let remaining = Math.max(0, totalXp);
   let needed = 60;
 
-  while (remaining >= needed && level < 50) {
+  while (remaining >= needed && level < MAX_LEVEL) {
     remaining -= needed;
     level += 1;
     needed = 60 + (level - 1) * 35;
   }
 
-  const baseTitle = LEVEL_TITLES[Math.min(level - 1, LEVEL_TITLES.length - 1)];
+  const baseTitle = levelTitleFor(level);
   const title = rescuedBabiesCount >= 24 ? 'Burrow Guardian' : baseTitle;
   return {
     level,

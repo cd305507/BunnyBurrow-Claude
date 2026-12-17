@@ -315,7 +315,7 @@ export function mountBunnyburrowEngine(
   const initW = container.clientWidth || window.innerWidth;
   const initH = Math.max(1, container.clientHeight || window.innerHeight);
   const aspect = initW / initH;
-  const camera = new THREE.PerspectiveCamera(54, aspect, 0.15, 320);
+  const camera = new THREE.PerspectiveCamera(54, aspect, 0.15, 340);
 
   // Post-processing: a subtle bloom so sun glints, lanterns and pollen softly glow.
   // Skipped on software WebGL, where it would be too slow.
@@ -403,6 +403,7 @@ export function mountBunnyburrowEngine(
         b.y = riverAt(x, z)?.sample.y ?? b.y;
         return true;
       },
+      cam: (pitch: number, dist: number) => { cameraPitch = pitch; cameraDistance = dist; testCamLock = true; },
       state: () => {
         const b = boats.riding;
         return b ? { x: b.x, y: b.y, z: b.z, air: b.airborne, kind: b.kind, swim: isSwimming } : { swim: isSwimming, p: [playerPos.x, playerPos.y, playerPos.z] };
@@ -411,9 +412,11 @@ export function mountBunnyburrowEngine(
   }
   let ridingBoat = false;
   let lastPromptKind: string | null = null;
+  let testCamLock = false;
   let boatBumpedThisRun = false;
   let boatCamExtra = 0;
   let isSwimming = false;
+  let tunnelBlend = 0;
   let swimBlend = 0;
   let swimRippleTimer = 0;
   const _seat = new THREE.Vector3();
@@ -1297,12 +1300,17 @@ export function mountBunnyburrowEngine(
     dt = 0.016,
     snapSpring = false,
   ) => {
-    const baseDist = currentInterior ? Math.min(cameraDistance, 6.2) : cameraDistance + boatCamExtra;
+    // inside the Glowcap Tunnel the camera tucks in low and close so you can see down it
+    const tunnelDist = 4.6 + boatCamExtra * 0.4;
+    const baseDist = currentInterior
+      ? Math.min(cameraDistance, 6.2)
+      : THREE.MathUtils.lerp(cameraDistance + boatCamExtra, Math.min(cameraDistance + boatCamExtra, tunnelDist), tunnelBlend);
     outTarget.set(playerPos.x, playerPos.y + 1.15, playerPos.z);
 
     let targetSpringDist = baseDist;
-    const cosP = Math.max(0.2, Math.cos(cameraPitch));
-    const sinP = Math.sin(cameraPitch);
+    const pitch = currentInterior ? cameraPitch : THREE.MathUtils.lerp(cameraPitch, 0.07, tunnelBlend);
+    const cosP = Math.max(0.2, Math.cos(pitch));
+    const sinP = Math.sin(pitch);
     const hx = Math.sin(cameraYaw);
     const hz = Math.cos(cameraYaw);
 
@@ -4471,6 +4479,11 @@ export function mountBunnyburrowEngine(
       sunLight.target.position.copy(playerPos);
 
       if (!currentInterior) boats.update(dt, elapsed, playerPos.x, playerPos.z);
+      {
+        const th = !currentInterior ? riverAt(playerPos.x, playerPos.z) : null;
+        const inTunnel = !!th && th.index >= 0 && th.sample.feature === 'tunnel' && th.dist < th.sample.hw + 2.6;
+        tunnelBlend = THREE.MathUtils.damp(tunnelBlend, inTunnel ? 1 : 0, 2.6, dt);
+      }
       orchard.update(dt);
       pickUpApples(dt);
       orchardSyncTimer += dt;

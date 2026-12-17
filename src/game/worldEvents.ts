@@ -1,3 +1,4 @@
+import { warpPoint } from './layoutWarp';
 import * as THREE from 'three';
 import { ProceduralMaterialSet } from './materials';
 import {
@@ -127,6 +128,9 @@ const EVENT_ZONES: Array<{
   { region: 'orchard', regionName: 'Blossom Orchard', x: 52, z: 46, wagonX: 44, wagonZ: 42 },
   { region: 'ridge', regionName: 'Starlight Ridge', x: -46, z: 52, wagonX: -46, wagonZ: 56 },
 ];
+// placed through the downtown spread like the rest of the map
+for (const r of HIDE_AND_SEEK_REGIONS) r.spots.forEach((sp) => Object.assign(sp, warpPoint(sp.x, sp.z)));
+for (const ez of EVENT_ZONES) { Object.assign(ez, warpPoint(ez.x, ez.z)); const w = warpPoint(ez.wagonX, ez.wagonZ); ez.wagonX = w.x; ez.wagonZ = w.z; }
 
 interface ActiveHiderNode {
   babyId: string;

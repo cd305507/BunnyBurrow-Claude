@@ -9,10 +9,11 @@ import {
   TrialCourseDef,
 } from './types';
 import { APPLE_TREES } from './orchard';
+import { unwarpPoint, warpInPlace, warpPoint } from './layoutWarp';
 import { DROP_INDEX, RIVER, RIVER_COLLIDERS, crossingDeckY, initRiver, riverAt, riverInfluence, shapeRiverTerrain } from './river';
 
-export const WORLD_PLAYABLE_RADIUS = 138;
-export const WORLD_MESH_SIZE = 340;
+export const WORLD_PLAYABLE_RADIUS = 172;
+export const WORLD_MESH_SIZE = 420;
 
 export interface StaticCollider {
   x: number;
@@ -88,12 +89,18 @@ export function getStreamCenterX(z: number): number {
   return 26 + Math.sin(z * 0.045) * 9 + Math.cos(z * 0.02) * 4;
 }
 
-// Main bridge at z = -4 and northern orchard bridge at z = -46
-export const BRIDGE_Z = -4;
-export const BRIDGE_X = getStreamCenterX(BRIDGE_Z);
-
-export const NORTH_BRIDGE_Z = -46;
-export const NORTH_BRIDGE_X = getStreamCenterX(NORTH_BRIDGE_Z);
+// Main bridge at z = -4 and northern orchard bridge at z = -46 (authored coords),
+// placed in the world through the downtown spread (layoutWarp.ts)
+const OLD_BRIDGE_Z = -4;
+const OLD_BRIDGE_X = getStreamCenterX(OLD_BRIDGE_Z);
+const OLD_NORTH_BRIDGE_Z = -46;
+const OLD_NORTH_BRIDGE_X = getStreamCenterX(OLD_NORTH_BRIDGE_Z);
+const _mainBridge = warpPoint(OLD_BRIDGE_X, OLD_BRIDGE_Z);
+const _northBridge = warpPoint(OLD_NORTH_BRIDGE_X, OLD_NORTH_BRIDGE_Z);
+export const BRIDGE_Z = _mainBridge.z;
+export const BRIDGE_X = _mainBridge.x;
+export const NORTH_BRIDGE_Z = _northBridge.z;
+export const NORTH_BRIDGE_X = _northBridge.x;
 
 function distToSegment(
   px: number,
@@ -111,8 +118,14 @@ function distToSegment(
   return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
 }
 
-// Signed distance factor to main dirt paths (returns 1 on center of path, 0 away)
+/** Path factor in world coordinates (paths are authored in pre-spread coordinates). */
 export function getPathFactor(x: number, z: number): number {
+  const o = unwarpPoint(x, z);
+  return oldPathFactor(o.x, o.z);
+}
+
+// Signed distance factor to main dirt paths (returns 1 on center of path, 0 away)
+function oldPathFactor(x: number, z: number): number {
   const dVillage = Math.hypot(x - 0, z - -7);
   const pathToSquare =
     Math.abs(x) < 3.4 && z >= -14 && z <= 15 ? Math.max(0, 1 - Math.abs(x) / 3.4) : 0;
@@ -132,8 +145,8 @@ export function getPathFactor(x: number, z: number): number {
   const pathWoods = Math.max(0, 1 - distWoodsPath / 2.7);
 
   // Path 4: Northeast path across North Bridge into Blossom Orchard & Windmill
-  const dOrchard1 = distToSegment(x, z, 11, -12, NORTH_BRIDGE_X, NORTH_BRIDGE_Z);
-  const dOrchard2 = distToSegment(x, z, NORTH_BRIDGE_X, NORTH_BRIDGE_Z, 80, -44);
+  const dOrchard1 = distToSegment(x, z, 11, -12, OLD_NORTH_BRIDGE_X, OLD_NORTH_BRIDGE_Z);
+  const dOrchard2 = distToSegment(x, z, OLD_NORTH_BRIDGE_X, OLD_NORTH_BRIDGE_Z, 80, -44);
   const pathOrchard = Math.max(0, 1 - Math.min(dOrchard1, dOrchard2) / 2.7);
 
   // Path 5: Southwest path from village toward Starlight Ridge & Observatory
@@ -178,6 +191,13 @@ export const BABY_HIDING_BUSHES: Array<{ x: number; z: number; scale: number; ha
   { x: 57.0, z: -31.5, scale: 1.38, hasBerries: true },
   { x: -39.0, z: 58.0, scale: 1.4, hasBerries: true },
 ];
+
+// Spread the authored positions above into world positions
+warpInPlace(POND_CENTER);
+POND_STEPPING_STONES.forEach((p) => warpInPlace(p));
+warpInPlace(ROCK_PILLAR);
+HOP_ROCKS.forEach((p) => warpInPlace(p));
+BABY_HIDING_BUSHES.forEach((p) => warpInPlace(p));
 
 export interface WaterfallDef {
   id: string;
@@ -227,6 +247,8 @@ export const HOLLOW_LOG = {
   radius: 1.65,
 };
 
+warpInPlace(HOLLOW_LOG);
+
 export interface RooftopPadDef {
   id: string;
   buildingId: string;
@@ -250,6 +272,7 @@ export const ROOFTOP_PADS: RooftopPadDef[] = [
     roofHeight: 6.45,
   },
 ];
+ROOFTOP_PADS.forEach((p) => warpInPlace(p as unknown as Record<string, unknown>));
 
 export interface BreakablePropDef {
   id: string;
@@ -299,6 +322,7 @@ export const BREAKABLE_CRATES: BreakablePropDef[] = [
   { id: 'crate_r6', kind: 'crate', x: -42.0, z: 104.0, rotY: 0.55, carrots: 4 },
   { id: 'barrel_r7', kind: 'barrel', x: 8.0, z: 108.0, rotY: 0.15, carrots: 4 },
 ];
+BREAKABLE_CRATES.forEach((p) => warpInPlace(p as unknown as Record<string, unknown>));
 
 /** How much river is here: 0 on dry ground, rising across the banks and water (keeps props out). */
 export function getStreamDepth(x: number, z: number): number {
@@ -317,8 +341,10 @@ export function getPondOffset(x: number, z: number): number {
   return -basinDepth + islandLift;
 }
 
-// Base smooth countryside height without pond carve (used to anchor flat pond water surface)
-function getBaseTerrainHeight(x: number, z: number): number {
+// Base smooth countryside height without pond carve (used to anchor flat pond water surface).
+// Takes world coordinates; the hills themselves are authored in pre-spread coordinates.
+function getBaseTerrainHeight(wx: number, wz: number): number {
+  const { x, z } = unwarpPoint(wx, wz);
   const distOrigin = Math.hypot(x, z);
   const villageFlatten = Math.min(1, Math.max(0, (distOrigin - 15) / 18));
 
@@ -417,6 +443,8 @@ const BUILDING_TERRACES: Array<{ x: number; z: number; innerR: number; outerR: n
   { x: 84, z: 36, innerR: 7.4, outerR: 15.0 }, // Meadow Barn & Silo
   { x: HOLLOW_LOG.x, z: HOLLOW_LOG.z, innerR: 4.4, outerR: 9.0 }, // Hollow Mossy Log glade
 ];
+// (the last entry already uses the hollow log's world position)
+BUILDING_TERRACES.slice(0, -1).forEach((p) => warpInPlace(p));
 
 // Continuous world terrain height function
 export function getTerrainHeight(x: number, z: number): number {
@@ -514,7 +542,12 @@ export function getWalkableHeight(x: number, z: number, actorY?: number): number
   return h;
 }
 
-export function getRegionAt(x: number, z: number): { id: RegionId; name: string } {
+export function getRegionAt(wx: number, wz: number): { id: RegionId; name: string } {
+  const { x, z } = unwarpPoint(wx, wz);
+  return oldRegionAt(x, z);
+}
+
+function oldRegionAt(x: number, z: number): { id: RegionId; name: string } {
   if (x < -14 && z < -22) {
     return { id: 'woods', name: 'Whispering Woods' };
   }
@@ -531,8 +564,8 @@ export function getRegionAt(x: number, z: number): { id: RegionId; name: string 
 }
 
 /** Oliver's Seed Shop / market stall (moved out a little so the square breathes). */
-export const SEED_STALL_X = 14.5;
-export const SEED_STALL_Z = 4.5;
+export const SEED_STALL_X = warpPoint(14.5, 4.5).x;
+export const SEED_STALL_Z = warpPoint(14.5, 4.5).z;
 /** Open lawns for the newer Village Builder projects (kept clear of trees & paths). */
 export const PROJECT_SITES = {
   clock_tower: { x: 3.5, z: -25.0, r: 3.5 },
@@ -542,10 +575,11 @@ export const PROJECT_SITES = {
   greenhouse: { x: -4.0, z: 26.0, r: 4.0 },
   treehouse: { x: -27.0, z: -10.0, r: 4.5 },
 };
-export const ORDER_BOARD_POS = { x: 8.5, z: -18.0 };
-export const REGROW_BELL_POS = { x: -11.5, z: -13.0 };
-export const BRIGADE_POST_POS = { x: -11.0, z: 4.5 };
-export const CELEBRATION_CAKE_POS = { x: 5.0, z: -3.0 };
+Object.values(PROJECT_SITES).forEach((p) => warpInPlace(p));
+export const ORDER_BOARD_POS = warpPoint(8.5, -18.0);
+export const REGROW_BELL_POS = warpPoint(-11.5, -13.0);
+export const BRIGADE_POST_POS = warpPoint(-11.0, 4.5);
+export const CELEBRATION_CAKE_POS = warpPoint(5.0, -3.0);
 export const RIDGE_CRYSTAL_ARCH_POS = { x: -62, z: 74 };
 export const MEADOW_BARN_POS = { x: 84, z: 36 };
 
@@ -652,9 +686,11 @@ export const LANDMARKS: LandmarkDef[] = [
     description: 'High atop Starlight Ridge stands Barnaby’s cozy stargazing cottage.',
   },
 ];
+// bridge landmarks already use world bridge positions
+LANDMARKS.forEach((l) => { if (l.id !== 'brook_bridge' && l.id !== 'blossom_orchard') warpInPlace(l as unknown as Record<string, unknown>); });
 
 /** Burrow & Bough — Maple the Hedgehog's furniture shop (north-east of the square). */
-export const FURNITURE_SHOP_POS = { x: 16.5, z: 13.5 };
+export const FURNITURE_SHOP_POS = warpPoint(16.5, 13.5);
 /** Where the player stands to shop (in front of Maple's counter). */
 export const FURNITURE_SHOP_FRONT = { x: FURNITURE_SHOP_POS.x + Math.sin(-2.3) * 3.6, z: FURNITURE_SHOP_POS.z + Math.cos(-2.3) * 3.6 };
 
@@ -784,6 +820,17 @@ export const BUILDINGS: BuildingPlacement[] = [
     scale: 1.35,
   },
 ];
+// (stall, order board, bell, brigade post and furniture shop reuse already-placed positions)
+{
+  const placed = [
+    [SEED_STALL_X, SEED_STALL_Z], [ORDER_BOARD_POS.x, ORDER_BOARD_POS.z], [REGROW_BELL_POS.x, REGROW_BELL_POS.z],
+    [BRIGADE_POST_POS.x, BRIGADE_POST_POS.z], [FURNITURE_SHOP_POS.x, FURNITURE_SHOP_POS.z],
+  ];
+  BUILDINGS.forEach((b) => {
+    if (placed.some(([x, z]) => x === b.x && z === b.z)) return;
+    warpInPlace(b as unknown as Record<string, unknown>);
+  });
+}
 
 function getBuildingDoorWorld(b: BuildingPlacement, localDoorZ: number) {
   const s = b.scale ?? 1;
@@ -1180,6 +1227,22 @@ export const QUESTS: CountrysideQuestDef[] = [
     completionMessage: 'Enormous harvest! Earned +2 rare Golden Carrot Seeds!',
   },
 ];
+// quests that point at a door already have world positions; the rest are authored
+{
+  const anchors: Array<[number, number]> = [
+    ...HOUSE_DOORS.map((d): [number, number] => [d.outsideX, d.outsideZ]),
+    [SEED_STALL_X, SEED_STALL_Z], [BRIDGE_X, BRIDGE_Z], [NORTH_BRIDGE_X, NORTH_BRIDGE_Z],
+    [CELEBRATION_CAKE_POS.x, CELEBRATION_CAKE_POS.z], [ORDER_BOARD_POS.x, ORDER_BOARD_POS.z],
+    [REGROW_BELL_POS.x, REGROW_BELL_POS.z], [BRIGADE_POST_POS.x, BRIGADE_POST_POS.z],
+    [FURNITURE_SHOP_POS.x, FURNITURE_SHOP_POS.z],
+  ];
+  const placed = (x: number, z: number) => anchors.some(([ax, az]) => Math.hypot(ax - x, az - z) < 2.05);
+  for (const q of QUESTS) {
+    const rec = q as unknown as Record<string, unknown>;
+    if (!placed(q.targetX, q.targetZ)) warpInPlace(rec, 'targetX', 'targetZ');
+    if (q.stationX !== undefined && q.stationZ !== undefined && !placed(q.stationX, q.stationZ)) warpInPlace(rec, 'stationX', 'stationZ');
+  }
+}
 
 export const TRIAL_COURSES: TrialCourseDef[] = [
   {
@@ -1802,6 +1865,16 @@ function keepOnBank(p: { x: number; z: number }, margin = 1.6): void {
   p.x = r.x - r.tz * d;
   p.z = r.z + r.tx * d;
 }
+TRIAL_COURSES.forEach((t) => t.rings.forEach((r) => warpInPlace(r)));
+NPCS.forEach((n) => {
+  warpInPlace(n as unknown as Record<string, unknown>);
+  n.waypoints.forEach((w) => warpInPlace(w));
+});
+BABY_BUNNIES.forEach((b) => {
+  // the pond-island and rock-pillar babies already sit on placed positions
+  if ((b.x === POND_CENTER.x && b.z === POND_CENTER.z) || (b.x === ROCK_PILLAR.x && b.z === ROCK_PILLAR.z)) return;
+  warpInPlace(b as unknown as Record<string, unknown>);
+});
 BREAKABLE_CRATES.forEach((c) => keepOnBank(c));
 BABY_BUNNIES.forEach((b) => keepOnBank(b as unknown as { x: number; z: number }));
 BABY_HIDING_BUSHES.forEach((b) => keepOnBank(b, 2.2));
@@ -1890,24 +1963,33 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
   }
 
   // Note: HOP_ROCKS and ROCK_PILLAR use 3D height-aware collision in engine.ts so bunnies can hop onto their tops!
+  // Everything below is generated in authored (pre-spread) coordinates and placed at the end.
+  const fixedColliders = colliders.length;
+  const W = (x: number, z: number) => warpPoint(x, z);
 
-  const isNearBuilding = (x: number, z: number, minPad = 6.5) => {
+  const isNearBuilding = (ax: number, az: number, minPad = 6.5) => {
+    if (Math.hypot(ax - -10.8, az - 17.5) < minPad + 2.5) return true; // burrow garden (authored)
+    const { x, z } = W(ax, az);
     for (const b of BUILDINGS) {
       if (Math.hypot(x - b.x, z - b.z) < minPad) return true;
     }
     if (Math.hypot(x - MEADOW_BARN_POS.x, z - MEADOW_BARN_POS.z) < minPad + 3.5) return true;
     for (const site of Object.values(PROJECT_SITES)) if (Math.hypot(x - site.x, z - site.z) < site.r + minPad * 0.6) return true;
-    if (Math.hypot(x - -10.8, z - 17.5) < minPad + 2.5) return true;
     return false;
   };
 
-  const isInPondZone = (x: number, z: number, pad = 2.0) =>
-    Math.hypot(x - POND_CENTER.x, z - POND_CENTER.z) < POND_RADIUS + pad;
+  const isInPondZone = (ax: number, az: number, pad = 2.0) => {
+    const { x, z } = W(ax, az);
+    return Math.hypot(x - POND_CENTER.x, z - POND_CENTER.z) < POND_RADIUS + pad;
+  };
 
-  const isNearBabySpot = (x: number, z: number, pad = 2.8) =>
-    BABY_BUNNIES.some((baby) => Math.hypot(x - baby.x, z - baby.z) < pad);
+  const isNearBabySpot = (ax: number, az: number, pad = 2.8) => {
+    const { x, z } = W(ax, az);
+    return BABY_BUNNIES.some((baby) => Math.hypot(x - baby.x, z - baby.z) < pad);
+  };
 
-  const isNearScenicSpot = (x: number, z: number, pad = 6.2) => {
+  const isNearScenicSpot = (ax: number, az: number, pad = 6.2) => {
+    const { x, z } = W(ax, az);
     if (Math.hypot(x - HOLLOW_LOG.x, z - HOLLOW_LOG.z) < pad + 1.5) return true;
     for (const wf of WATERFALLS) {
       if (Math.hypot(x - wf.x, z - wf.z) < pad + 1.5) return true;
@@ -1923,7 +2005,7 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
     [4, -5],
     [11, -5],
     [17, -5],
-    [BRIDGE_X, BRIDGE_Z],
+    [OLD_BRIDGE_X, OLD_BRIDGE_Z],
     [34, -4],
     [40, 2],
     [45, 9],
@@ -1933,7 +2015,7 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
     [-15, -23],
     [-23, -34],
     [-31, -43],
-    [NORTH_BRIDGE_X, NORTH_BRIDGE_Z],
+    [OLD_NORTH_BRIDGE_X, OLD_NORTH_BRIDGE_Z],
     [44, -44],
     [60, -45],
     [-16, 18],
@@ -1947,7 +2029,7 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
       type: 'carrot',
       x: cx,
       z: cz,
-      region: getRegionAt(cx, cz).id,
+      region: oldRegionAt(cx, cz).id,
     });
   });
 
@@ -1961,7 +2043,7 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
     const dist = isOuterBias ? 76 + rand() * 54 : 11 + rand() * 116;
     const x = Math.cos(angle) * dist;
     const z = Math.sin(angle) * dist;
-    if (getStreamDepth(x, z) > 0.15) continue;
+    if (getStreamDepth(W(x, z).x, W(x, z).z) > 0.15) continue;
     if (isInPondZone(x, z, 1.5)) continue;
     if (isNearBuilding(x, z, 6.2)) continue;
     if (Math.hypot(x - MEADOW_BARN_POS.x, z - MEADOW_BARN_POS.z) < 9.0) continue;
@@ -1972,7 +2054,7 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
       type: 'carrot',
       x,
       z,
-      region: getRegionAt(x, z).id,
+      region: oldRegionAt(x, z).id,
     });
     carrotCount++;
   }
@@ -1987,7 +2069,7 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
     const dist = isOuterBias ? 78 + rand() * 50 : 14 + rand() * 112;
     const x = Math.cos(angle) * dist;
     const z = Math.sin(angle) * dist;
-    if (getStreamDepth(x, z) > 0.12) continue;
+    if (getStreamDepth(W(x, z).x, W(x, z).z) > 0.12) continue;
     if (isInPondZone(x, z, 1.5)) continue;
     if (isNearBuilding(x, z, 6.2)) continue;
     if (Math.hypot(x - MEADOW_BARN_POS.x, z - MEADOW_BARN_POS.z) < 9.0) continue;
@@ -1998,7 +2080,7 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
       type: 'berry',
       x,
       z,
-      region: getRegionAt(x, z).id,
+      region: oldRegionAt(x, z).id,
     });
     berryCount++;
   }
@@ -2012,7 +2094,7 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
     const x = inRidge ? -16 - rand() * 98 : -16 - rand() * 98;
     const z = inRidge ? 30 + rand() * 88 : -18 - rand() * 94;
     if (Math.hypot(x, z) > WORLD_PLAYABLE_RADIUS - 8) continue;
-    if (getStreamDepth(x, z) > 0.12) continue;
+    if (getStreamDepth(W(x, z).x, W(x, z).z) > 0.12) continue;
     if (isInPondZone(x, z, 1.5)) continue;
     if (isNearBuilding(x, z, 6.5)) continue;
     if (collectibles.some((c) => Math.hypot(c.x - x, c.z - z) < 5.0)) continue;
@@ -2022,7 +2104,7 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
       type: 'mushroom',
       x,
       z,
-      region: getRegionAt(x, z).id,
+      region: oldRegionAt(x, z).id,
     });
     mushCount++;
   }
@@ -2053,7 +2135,7 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
       type: 'golden_carrot',
       x: gx,
       z: gz,
-      region: getRegionAt(gx, gz).id,
+      region: oldRegionAt(gx, gz).id,
     });
   });
 
@@ -2099,7 +2181,7 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
       type: 'clover',
       x: lx,
       z: lz,
-      region: getRegionAt(lx, lz).id,
+      region: oldRegionAt(lx, lz).id,
     });
   });
 
@@ -2203,12 +2285,12 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
       kind = rand() > 0.68 ? 'blossom' : 'oak';
     }
 
-    if (getStreamDepth(x, z) > 0.1) continue;
+    if (getStreamDepth(W(x, z).x, W(x, z).z) > 0.1) continue;
     if (isInPondZone(x, z, 2.2)) continue;
     if (isNearBabySpot(x, z, 3.6)) continue;
     if (isNearScenicSpot(x, z, 5.8)) continue;
     if (Math.hypot(x - ROCK_PILLAR.x, z - ROCK_PILLAR.z) < 8) continue;
-    if (getPathFactor(x, z) > 0.35) continue;
+    if (oldPathFactor(x, z) > 0.35) continue;
     if (isNearBuilding(x, z, 7.8)) continue;
     if (isNearCollectible(x, z, 2.4)) continue;
     if (Math.hypot(x - BRIDGE_X, z - BRIDGE_Z) < 8) continue;
@@ -2228,7 +2310,7 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
     if (isNearBabySpot(x, z, 3.2)) continue;
     if (isNearScenicSpot(x, z, 5.2)) continue;
     if (Math.hypot(x - ROCK_PILLAR.x, z - ROCK_PILLAR.z) < 7) continue;
-    if (getPathFactor(x, z) > 0.3) continue;
+    if (oldPathFactor(x, z) > 0.3) continue;
     if (isNearBuilding(x, z, 6.8)) continue;
     if (isNearCollectible(x, z, 2.4)) continue;
     if (Math.hypot(x - BRIDGE_X, z - BRIDGE_Z) < 7) continue;
@@ -2246,10 +2328,10 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
     const r = 11 + rand() * 114;
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
-    if (getStreamDepth(x, z) > 0.08) continue;
+    if (getStreamDepth(W(x, z).x, W(x, z).z) > 0.08) continue;
     if (isInPondZone(x, z, 1.5)) continue;
     if (isNearBabySpot(x, z, 2.4)) continue;
-    if (getPathFactor(x, z) > 0.25) continue;
+    if (oldPathFactor(x, z) > 0.25) continue;
     if (isNearBuilding(x, z, 6.2)) continue;
     if (isNearCollectible(x, z, 2.2)) continue;
     if (Math.hypot(x - BRIDGE_X, z - BRIDGE_Z) < 6.5) continue;
@@ -2301,7 +2383,7 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
   for (let i = 0; i < 22; i++) {
     const x = -22 - rand() * 62;
     const z = -26 - rand() * 62;
-    if (getPathFactor(x, z) > 0.45) continue;
+    if (oldPathFactor(x, z) > 0.45) continue;
     if (isNearBabySpot(x, z, 3.0)) continue;
     if (Math.hypot(x - ROCK_PILLAR.x, z - ROCK_PILLAR.z) < 6.8) continue;
     if (isNearCollectible(x, z, 3.0)) continue;
@@ -2318,9 +2400,52 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
     colliders.push({ x, z, radius: 0.2 * scale });
   }
 
+  // Outer forest belt in the expanded countryside (a clearing to the north is kept for the mountain town)
+  for (let i = 0; i < 55; i++) {
+    const ang = rand() * Math.PI * 2;
+    const r = 141 + rand() * 27;
+    if (ang > 4.25 && ang < 5.15) continue; // north clearing
+    const x = Math.cos(ang) * r;
+    const z = Math.sin(ang) * r;
+    if (getStreamDepth(x, z) > 0.05) continue;
+    if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 6.5)) continue;
+    const roll = rand();
+    const kind: TreePlacement['kind'] = z < -30 && x > 20 ? (roll < 0.6 ? 'blossom' : 'oak') : x < -20 && z < 0 ? 'pine' : roll < 0.45 ? 'oak' : roll < 0.8 ? 'pine' : 'blossom';
+    const scale = 1.05 + rand() * 0.6;
+    trees.push({ x, z, scale, kind, tint: rand() });
+    colliders.push({ x, z, radius: 0.85 * scale });
+  }
+  for (let i = 0; i < 45; i++) {
+    const ang = rand() * Math.PI * 2;
+    const r = 140 + rand() * 28;
+    const x = Math.cos(ang) * r, z = Math.sin(ang) * r;
+    if (getStreamDepth(x, z) > 0.05) continue;
+    const scale = 0.9 + rand() * 1.4;
+    rocks.push({ x, z, scale, rotY: rand() * Math.PI * 2 });
+    colliders.push({ x, z, radius: 0.72 * scale });
+  }
+  for (let i = 0; i < 28; i++) {
+    const ang = rand() * Math.PI * 2;
+    const r = 142 + rand() * 24;
+    const x = Math.cos(ang) * r, z = Math.sin(ang) * r;
+    if (getStreamDepth(x, z) > 0.05) continue;
+    collectibles.push({ id: `outer_${i % 4 === 0 ? 'clover' : 'carrot'}_${i}`, type: i % 4 === 0 ? 'clover' : 'carrot', x, z, region: oldRegionAt(x, z).id });
+  }
+
+  // Place everything generated above into the world (spread downtown)
+  const place = <T extends { x: number; z: number }>(p: T): T => { const w = W(p.x, p.z); p.x = w.x; p.z = w.z; return p; };
+  collectibles.forEach((c) => { if (!c.interiorId) place(c); });
+  trees.forEach(place);
+  rocks.forEach(place);
+  shrubs.forEach(place);
+  mushrooms.forEach(place);
+  for (let k = fixedColliders; k < colliders.length; k++) place(colliders[k]);
+  // nothing may end up on a path or inside a building after spreading
+  const buildingClear = (p: { x: number; z: number }) => !colliders.slice(0, fixedColliders).some((c) => Math.hypot(c.x - p.x, c.z - p.z) < c.radius + 1.2);
+
   // Keep scenery out of the Bramble River (buildings were already placed clear of it).
   const dry = (p: { x: number; z: number }) =>
-    getStreamDepth(p.x, p.z) < 0.35 && !APPLE_TREES.some((t) => Math.hypot(t.x - p.x, t.z - p.z) < 3.6);
+    getStreamDepth(p.x, p.z) < 0.35 && !APPLE_TREES.some((t) => Math.hypot(t.x - p.x, t.z - p.z) < 3.6) && buildingClear(p);
   return {
     collectibles,
     trees: trees.filter(dry),

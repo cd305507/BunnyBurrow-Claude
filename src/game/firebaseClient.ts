@@ -29,6 +29,7 @@ import {
 import { firebaseConfig } from './firebaseConfig';
 import { normalizeSaveData } from './storage';
 import type { CloudSaveSlotMeta, LeaderboardEntry, SaveData } from './types';
+import { levelTitleFor } from './types';
 import type { User } from './account';
 
 // Sign-in goes through bunnyburrowgame.firebaseapp.com: that is the address
@@ -138,11 +139,7 @@ export async function deleteSlot(uid: string, slotId: string): Promise<void> {
 
 // ---------- Live scoreboard: leaderboard/{uid} ----------
 
-const LEVEL_TITLES = [
-  'Sprout', 'Meadow Hopper', 'Clover Scout', 'Trail Bunny', 'Brook Explorer',
-  'Village Helper', 'Valley Ranger', 'Burrow Builder', 'Meadow Hero', 'Legend of Cloverfield',
-];
-const titleFor = (level: number) => LEVEL_TITLES[Math.min(LEVEL_TITLES.length - 1, Math.max(0, Math.floor((level - 1) / 3)))];
+const titleFor = (level: number) => levelTitleFor(level);
 
 // Public board shows a first name and last initial only: no email, no photo.
 function publicName(user: User): string {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildRiverScene } from './riverScene';
+import { warpPoint, warpTuples } from './layoutWarp';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createSignLabelTexture, ProceduralMaterialSet } from './materials';
 import { buildFurniture, setFurnitureLit } from './burrow/furnitureModels';
@@ -379,7 +380,7 @@ export function buildWorldEnvironment(
   // ---------------------------------------------------------------------------
   // 1. High-Resolution Sculpted Countryside Terrain + 5 Region Tints
   // ---------------------------------------------------------------------------
-  const segs = 240;
+  const segs = 296;
   const terrainGeo = trackGeo(
     new THREE.PlaneGeometry(WORLD_MESH_SIZE, WORLD_MESH_SIZE, segs, segs),
   );
@@ -867,6 +868,7 @@ export function buildWorldEnvironment(
       [-4.85, 15.8, 0.95],
       [-6.05, 17.2, 0.96],
     ];
+  warpTuples(stepCoords);
     stepCoords.forEach(([sx, sz, sscale], idx) => {
       const stone = new THREE.Mesh(stepStoneGeo, stepStoneMat);
       stone.scale.set(sscale * 1.15, 1, sscale * 0.88);
@@ -3202,7 +3204,7 @@ export function buildWorldEnvironment(
     [15.2, 44.5],
     [5.6, 46.0],
     [11.4, 48.6],
-  ].forEach(([lx, lz], idx) => {
+  ].map(([x, z]) => { const w = warpPoint(x, z); return [w.x, w.z]; }).forEach(([lx, lz], idx) => {
     const pad = new THREE.Mesh(pondPadGeo, pondPadMat);
     pad.position.set(lx, pondWaterY + 0.04, lz);
     pad.rotation.y = idx * 1.1;
@@ -3638,12 +3640,8 @@ export function buildWorldEnvironment(
   const lanternPoleGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.08, 2.3, 10));
   const lanternBulbGeo = trackGeo(new THREE.BoxGeometry(0.28, 0.36, 0.28));
   [
-    [-3.2, 4],
-    [3.2, -1],
-    [14, -7.2],
-    [-12, -18],
+    ...warpTuples([[-3.2, 4], [3.2, -1], [14, -7.2], [-12, -18], [-32, 38]]),
     [NORTH_BRIDGE_X - 5, NORTH_BRIDGE_Z + 2.5],
-    [-32, 38],
   ].forEach(([lx, lz]) => {
     const ly = getTerrainHeight(lx, lz);
     const pole = new THREE.Mesh(lanternPoleGeo, materials.woodTimber);
@@ -3984,6 +3982,7 @@ export function buildWorldEnvironment(
     [48, 66, 0.45],
     [82, 74, 1.4],
   ];
+  warpTuples(hayCoords);
   for (const [hx, hz, rot] of hayCoords) {
     const bale = new THREE.Mesh(hayGeo, hayMat);
     bale.position.set(hx, getTerrainHeight(hx, hz) + 0.85, hz);
@@ -4005,6 +4004,7 @@ export function buildWorldEnvironment(
     [42, 16], [44, 18], [50, 22], [58, 14], [62, 28], [68, 18], [75, 24],
     [80, 44], [88, 42], [94, 24], [64, 44], [52, 54], [76, 60], [102, 48],
   ];
+  warpTuples(sunflowerSpots);
   for (const [sx, sz] of sunflowerSpots) {
     const sf = new THREE.Group();
     const stem = new THREE.Mesh(sunStemGeo, sunStemMat);
@@ -4039,6 +4039,7 @@ export function buildWorldEnvironment(
     [-88, -42, -0.35],
     [-42, -86, 0.6],
   ];
+  warpTuples(woodRunes);
   for (const [rx, rz, rot] of woodRunes) {
     const stoneG = new THREE.Group();
     const slab = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.45, 0.68, 2.9, 7)), runeStoneMat);
@@ -4072,6 +4073,7 @@ export function buildWorldEnvironment(
     [-86, 48, 1.05],
     [-36, 94, 1.0],
   ];
+  warpTuples(ridgeClusterSpots);
   for (const [cx, cz, sc] of ridgeClusterSpots) {
     const ped = new THREE.Group();
     const plinth = new THREE.Mesh(
@@ -4738,7 +4740,7 @@ export function buildWorldEnvironment(
   );
   for (let i = 0; i < 20; i++) {
     const a = (i / 20) * Math.PI * 2;
-    const dist = 186 + (i % 3) * 12; // starts well beyond the playable edge
+    const dist = 220 + (i % 3) * 12; // starts well beyond the playable edge
     const h = 20 + (i % 4) * 7;
     const hill = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(30, h, 20)), innerRidgeMat);
     hill.position.set(Math.cos(a) * dist, h * 0.34 - 2, Math.sin(a) * dist);
@@ -4748,7 +4750,7 @@ export function buildWorldEnvironment(
   }
   for (let i = 0; i < 18; i++) {
     const a = (i / 18) * Math.PI * 2 + 0.18;
-    const dist = 232 + (i % 2) * 18;
+    const dist = 268 + (i % 2) * 18;
     const h = 30 + (i % 4) * 9;
     const peak = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(36, h, 20)), farRidgeMat);
     peak.position.set(Math.cos(a) * dist, h * 0.35 - 3, Math.sin(a) * dist);
@@ -4807,6 +4809,7 @@ export function buildWorldEnvironment(
     [-42, 48],
     [12, 20],
   ];
+  warpTuples(butterflySpots);
 
   butterflySpots.forEach(([bx, bz], i) => {
     const bGroup = new THREE.Group();

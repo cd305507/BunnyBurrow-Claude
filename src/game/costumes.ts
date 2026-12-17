@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { warpPoint } from './layoutWarp';
 import {
   CostumeCategory,
   CostumeUnlockEvent,
@@ -127,8 +128,7 @@ export const COSTUME_BUBBLES: CostumeBubbleDef[] = [
     region: 'meadows',
     regionName: REGION_NAMES.meadows,
     spotHint: 'High above the giant meadow toadstool',
-    x: 52,
-    z: 20,
+    ...warpPoint(52, 20),
     yOffset: 3.15,
     bubbleColor: '#ffd4e5',
     ribbonColor: '#48b864',
@@ -175,8 +175,7 @@ export const COSTUME_BUBBLES: CostumeBubbleDef[] = [
     region: 'woods',
     regionName: REGION_NAMES.woods,
     spotHint: 'Floating above the tall Woods trail mushroom',
-    x: -11,
-    z: -24,
+    ...warpPoint(-11, -24),
     yOffset: 3.05,
     bubbleColor: '#ffa8a8',
     ribbonColor: '#ffffff',
@@ -301,8 +300,7 @@ export const COSTUME_BUBBLES: CostumeBubbleDef[] = [
     region: 'ridge',
     regionName: REGION_NAMES.ridge,
     spotHint: 'High above the Starlight Trail toadstool',
-    x: -34,
-    z: 42,
+    ...warpPoint(-34, 42),
     yOffset: 3.15,
     bubbleColor: '#ffe794',
     ribbonColor: '#7852d6',

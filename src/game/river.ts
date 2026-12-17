@@ -8,6 +8,8 @@
 // bends with sandbars → southern rapids → the Glowcap Tunnel → the calm western
 // backwater, which climbs back up to the top of Bramble Falls.
 
+import { warpPoint } from './layoutWarp';
+
 export type RiverFeature = 'calm' | 'fast' | 'rapids' | 'tunnel';
 
 interface ControlPoint {
@@ -89,6 +91,8 @@ function catmull(p0: number, p1: number, p2: number, p3: number, t: number) {
 }
 
 function sampleLoop(): void {
+  // the river follows the downtown spread like everything else
+  for (const c of CONTROL) { const w = warpPoint(c.x, c.z); c.x = w.x; c.z = w.z; }
   const n = CONTROL.length;
   const dense: Array<{ x: number; z: number; hw: number; current: number; lvl: number; feature: RiverFeature }> = [];
   for (let i = 0; i < n; i++) {
@@ -412,6 +416,7 @@ const DOCK_SPOTS: Array<{ id: string; name: string; x: number; z: number; side: 
 ];
 
 function setupCrossings(): void {
+  for (const sp of [...BRIDGE_SPOTS, ...DOCK_SPOTS]) { const w = warpPoint(sp.x, sp.z); sp.x = w.x; sp.z = w.z; }
   for (const b of BRIDGE_SPOTS) {
     const i = nearestRiverIndex(b.x, b.z);
     const r = RIVER[i];

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { warpPoint } from './layoutWarp';
 import {
   BabyBunnyDef,
   BabyMapState,
@@ -201,8 +202,8 @@ function getVillageSlot(index: number): {
       [7.6, -1.4],
       [-2.4, 5.2],
     ];
-    const [x, z] = spots[index - 8];
-    return { x, z, role: 'wander' };
+    const w = warpPoint(...spots[index - 8]);
+    return { x: w.x, z: w.z, role: 'wander' };
   }
   // 8 cozy sun-nappers on sunny clover patches near square edges
   const napSpots: Array<[number, number]> = [
@@ -215,7 +216,7 @@ function getVillageSlot(index: number): {
     [14.2, -2.5],
     [-13.4, -7.8],
   ];
-  const [x, z] = napSpots[index - 16];
+  const { x, z } = warpPoint(...napSpots[index - 16]);
   return { x, z, role: 'nap' };
 }
 

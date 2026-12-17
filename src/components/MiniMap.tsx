@@ -11,6 +11,7 @@ import {
   TRIAL_COURSES,
   WORLD_LAYOUT,
 } from '../game/worldData';
+import { warpPoint } from '../game/layoutWarp';
 import { POND_CHANNEL, RIVER, RIVER_BRIDGES, RIVER_DOCKS } from '../game/river';
 import { FUR_PALETTES, HudSnapshot } from '../game/types';
 
@@ -22,7 +23,7 @@ interface MiniMapProps {
 export function MiniMap({ hud, onOpenFullMap }: MiniMapProps) {
   const size = 148;
   const half = size / 2;
-  const worldSpan = 285;
+  const worldSpan = 350;
 
   const toMapX = (wx: number) => half + (wx / worldSpan) * size;
   const toMapY = (wz: number) => half + (wz / worldSpan) * size;
@@ -78,21 +79,21 @@ export function MiniMap({ hud, onOpenFullMap }: MiniMapProps) {
 
           <g mask="url(#minimap-explored-mask)">
             {/* Whispering Woods zone */}
-            <circle cx={toMapX(-56)} cy={toMapY(-56)} r={30} fill="#3c6d45" />
+            <circle cx={toMapX(warpPoint(-56, -56).x)} cy={toMapY(warpPoint(-56, -56).z)} r={30} fill="#3c6d45" />
             {/* Blossom Orchard zone */}
-            <circle cx={toMapX(72)} cy={toMapY(-52)} r={28} fill="#88c273" />
+            <circle cx={toMapX(warpPoint(72, -52).x)} cy={toMapY(warpPoint(72, -52).z)} r={28} fill="#88c273" />
             {/* Buttercup Meadows zone */}
-            <circle cx={toMapX(60)} cy={toMapY(18)} r={32} fill="#82c45e" />
+            <circle cx={toMapX(warpPoint(60, 18).x)} cy={toMapY(warpPoint(60, 18).z)} r={32} fill="#82c45e" />
             {/* Starlight Ridge zone */}
-            <circle cx={toMapX(-56)} cy={toMapY(64)} r={30} fill="#5e966c" />
+            <circle cx={toMapX(warpPoint(-56, 64).x)} cy={toMapY(warpPoint(-56, 64).z)} r={30} fill="#5e966c" />
 
             {/* Dirt paths */}
-            <line x1={toMapX(0)} y1={toMapY(12)} x2={toMapX(0)} y2={toMapY(-8)} stroke="#dfc08b" strokeWidth={2.5} strokeLinecap="round" />
-            <line x1={toMapX(-8)} y1={toMapY(-6)} x2={toMapX(72)} y2={toMapY(-2)} stroke="#dfc08b" strokeWidth={2.5} strokeLinecap="round" />
-            <line x1={toMapX(-2)} y1={toMapY(-8)} x2={toMapX(-38)} y2={toMapY(-52)} stroke="#dfc08b" strokeWidth={2.2} strokeLinecap="round" />
-            <line x1={toMapX(10)} y1={toMapY(-10)} x2={toMapX(NORTH_BRIDGE_X)} y2={toMapY(NORTH_BRIDGE_Z)} stroke="#dfc08b" strokeWidth={2.2} strokeLinecap="round" />
-            <line x1={toMapX(NORTH_BRIDGE_X)} y1={toMapY(NORTH_BRIDGE_Z)} x2={toMapX(80)} y2={toMapY(-44)} stroke="#dfc08b" strokeWidth={2.2} strokeLinecap="round" />
-            <line x1={toMapX(-8)} y1={toMapY(6)} x2={toMapX(-54)} y2={toMapY(62)} stroke="#dfc08b" strokeWidth={2.2} strokeLinecap="round" />
+            <line x1={toMapX(warpPoint(0, 12).x)} y1={toMapY(warpPoint(0, 12).z)} x2={toMapX(warpPoint(0, -8).x)} y2={toMapY(warpPoint(0, -8).z)} stroke="#dfc08b" strokeWidth={2.5} strokeLinecap="round" />
+            <line x1={toMapX(warpPoint(-8, -6).x)} y1={toMapY(warpPoint(-8, -6).z)} x2={toMapX(warpPoint(72, -2).x)} y2={toMapY(warpPoint(72, -2).z)} stroke="#dfc08b" strokeWidth={2.5} strokeLinecap="round" />
+            <line x1={toMapX(warpPoint(-2, -8).x)} y1={toMapY(warpPoint(-2, -8).z)} x2={toMapX(warpPoint(-38, -52).x)} y2={toMapY(warpPoint(-38, -52).z)} stroke="#dfc08b" strokeWidth={2.2} strokeLinecap="round" />
+            <line x1={toMapX(warpPoint(10, -10).x)} y1={toMapY(warpPoint(10, -10).z)} x2={toMapX(NORTH_BRIDGE_X)} y2={toMapY(NORTH_BRIDGE_Z)} stroke="#dfc08b" strokeWidth={2.2} strokeLinecap="round" />
+            <line x1={toMapX(NORTH_BRIDGE_X)} y1={toMapY(NORTH_BRIDGE_Z)} x2={toMapX(warpPoint(80, -44).x)} y2={toMapY(warpPoint(80, -44).z)} stroke="#dfc08b" strokeWidth={2.2} strokeLinecap="round" />
+            <line x1={toMapX(warpPoint(-8, 6).x)} y1={toMapY(warpPoint(-8, 6).z)} x2={toMapX(warpPoint(-54, 62).x)} y2={toMapY(warpPoint(-54, 62).z)} stroke="#dfc08b" strokeWidth={2.2} strokeLinecap="round" />
 
             {/* Brook & Both Bridges */}
             <polyline

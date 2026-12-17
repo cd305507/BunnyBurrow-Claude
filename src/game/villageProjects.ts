@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { warpPoint } from './layoutWarp';
 import { ProceduralMaterialSet } from './materials';
 import { QuestCost, VillageProjectId } from './types';
 import { getTerrainHeight, PROJECT_SITES } from './worldData';
@@ -17,7 +18,7 @@ export interface VillageProjectDef {
   accentHex: string;
 }
 
-export const PROJECTS_STAND_POS = { x: 6.8, z: 6.2 };
+export const PROJECTS_STAND_POS = warpPoint(6.8, 6.2);
 
 export const VILLAGE_PROJECTS: VillageProjectDef[] = [
   {
@@ -26,8 +27,7 @@ export const VILLAGE_PROJECTS: VillageProjectDef[] = [
     tagline: 'A sunny wooden slide, pastel seesaw, stepping logs & festive bunting for the babies.',
     perkLabel: '+15% XP from all activities',
     locationName: 'North Village Lawn',
-    x: -9.5,
-    z: -20.5,
+    ...warpPoint(-9.5, -20.5),
     cost: { carrots: 22, berries: 6, clovers: 3 },
     xpReward: 140,
     scoreReward: 380,
@@ -39,8 +39,7 @@ export const VILLAGE_PROJECTS: VillageProjectDef[] = [
     tagline: 'A striped berry-and-cream awning with cozy café tables, carrot pies & fairy lights.',
     perkLabel: '+25% Order Board XP & Score',
     locationName: "Beside Hazel's Bakery",
-    x: 15.2,
-    z: -7.2,
+    ...warpPoint(15.2, -7.2),
     cost: { carrots: 26, berries: 10, mushrooms: 4 },
     xpReward: 150,
     scoreReward: 420,
@@ -52,8 +51,7 @@ export const VILLAGE_PROJECTS: VillageProjectDef[] = [
     tagline: 'Floral vine archways, nectar flowerbeds & fluttering rainbow butterflies.',
     perkLabel: '+1 bonus Clover or Berry on Orders & Events',
     locationName: 'West Cloverfield Lawn',
-    x: -19.5,
-    z: 9.5,
+    ...warpPoint(-19.5, 9.5),
     cost: { clovers: 6, berries: 8, carrots: 18 },
     xpReward: 155,
     scoreReward: 440,
@@ -349,8 +347,9 @@ export function createVillageProjectsSystem(
   // --- 1. BABY BUNNY PLAYGROUND (-9.5, -20.5) ---
   {
     const g = new THREE.Group();
-    const gy = getTerrainHeight(-9.5, -20.5);
-    g.position.set(-9.5, gy, -20.5);
+    const P = warpPoint(-9.5, -20.5);
+    const gy = getTerrainHeight(P.x, P.z);
+    g.position.set(P.x, gy, P.z);
 
     // Soft clover-mint ground pad
     const pad = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(4.4, 4.6, 0.1, 20)), pastelMintMat);
@@ -440,8 +439,9 @@ export function createVillageProjectsSystem(
   // --- 2. HAZEL'S BAKERY CAFÉ PATIO (15.2, -7.2) ---
   {
     const g = new THREE.Group();
-    const gy = getTerrainHeight(15.2, -7.2);
-    g.position.set(15.2, gy, -7.2);
+    const P = warpPoint(15.2, -7.2);
+    const gy = getTerrainHeight(P.x, P.z);
+    g.position.set(P.x, gy, P.z);
     g.rotation.y = -0.35;
 
     // Warm wooden patio deck
@@ -503,8 +503,9 @@ export function createVillageProjectsSystem(
   // --- 3. BUTTERFLY CONSERVATORY GARDEN (-19.5, 9.5) ---
   {
     const g = new THREE.Group();
-    const gy = getTerrainHeight(-19.5, 9.5);
-    g.position.set(-19.5, gy, 9.5);
+    const P = warpPoint(-19.5, 9.5);
+    const gy = getTerrainHeight(P.x, P.z);
+    g.position.set(P.x, gy, P.z);
 
     // Circular floral garden border
     const ring = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(3.6, 0.28, 8, 24)), materials.stone);
@@ -634,7 +635,7 @@ export function createVillageProjectsSystem(
       { x: 0, z: -17.5, rotY: 0 },
       { x: -11.5, z: -7, rotY: Math.PI / 2 },
       { x: 10.5, z: -7, rotY: Math.PI / 2 },
-    ];
+    ].map((a) => ({ ...a, ...warpPoint(a.x, a.z) }));
     const postGeo = trackGeo(new THREE.CylinderGeometry(0.1, 0.13, 3.6, 8));
     const beamGeo = trackGeo(new THREE.BoxGeometry(4.4, 0.22, 0.26));
     const lanternGeo = trackGeo(new THREE.SphereGeometry(0.24, 10, 10));

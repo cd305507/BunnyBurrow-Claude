@@ -454,7 +454,7 @@ export function createProceduralMaterials(
         /* older browsers: keep the unblurred version */
       }
     },
-    34,
+    42, // scaled with the larger map
     maxAnisotropy,
   );
   textures.push(meadowPaintMap);
@@ -518,7 +518,7 @@ export function createProceduralMaterials(
         /* keep unblurred */
       }
     },
-    14,
+    17, // scaled with the larger map
     maxAnisotropy,
   );
   textures.push(rockGroundMap);
@@ -545,7 +545,7 @@ export function createProceduralMaterials(
       blot(1400, ['#a98552', '#e3c592', '#b8925f', '#8f7148'], 1, 3.5, 0.8);
       blot(90, ['#9d9488', '#b5ab9c', '#857c72'], 3, 7, 0.9);
     },
-    34,
+    42, // scaled with the larger map
     maxAnisotropy,
   );
   textures.push(dirtMap);
@@ -571,7 +571,7 @@ export function createProceduralMaterials(
         ctx.fill();
       }
     },
-    40,
+    49, // scaled with the larger map
     maxAnisotropy,
   );
   textures.push(cobbleMap);
@@ -596,7 +596,7 @@ export function createProceduralMaterials(
         ctx.fill();
       }
     },
-    38,
+    47, // scaled with the larger map
     maxAnisotropy,
     true,
   );
