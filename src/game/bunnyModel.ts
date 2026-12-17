@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { makeBunnyEarGeometry } from './earShape';
 import {
   BunnyActionAnimKind,
   BunnyAppearance,
@@ -883,16 +884,15 @@ export function createBunnyRig(
   // 6. Dual Articulated Smooth Ears
   const buildEar = () => {
     const earPivot = new THREE.Group();
-    const outerGeo = new THREE.CapsuleGeometry(0.1, 0.37, 12, 22);
-    outerGeo.scale(1.05, 1.0, 0.58);
+    // Real leaf-shaped rabbit ear with a soft pink cupped inner
+    const outerGeo = makeBunnyEarGeometry(0.58, 0.125, 0.46);
     const outer = new THREE.Mesh(outerGeo, furMat);
-    outer.position.y = 0.235;
+    outer.position.y = -0.05;
     outer.castShadow = true;
 
-    const innerGeo = new THREE.CapsuleGeometry(0.062, 0.29, 10, 18);
-    innerGeo.scale(1.0, 1.0, 0.4);
+    const innerGeo = makeBunnyEarGeometry(0.44, 0.072, 0.22, 18);
     const inner = new THREE.Mesh(innerGeo, innerEarMat);
-    inner.position.set(0, 0.225, 0.04);
+    inner.position.set(0, 0.02, 0.022);
 
     earPivot.add(outer, inner);
     return earPivot;

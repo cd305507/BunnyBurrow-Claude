@@ -15,6 +15,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { makeBunnyEarGeometry } from '../../game/earShape';
 
 export const TRACK_HALF = 3.5; // metres per unit of u
 export const TRACK_LEN = 46; // metres per unit of z
@@ -784,19 +785,16 @@ export function createBrigadeScene(container: HTMLElement, opts: { lowPower: boo
   const headG = track(new THREE.SphereGeometry(0.29, 20, 14).scale(1.05, 0.97, 1).translate(0, 0.82, -0.04));
   const earsG = track(
     (() => {
-      const a = new THREE.CapsuleGeometry(0.075, 0.34, 6, 10);
-      a.scale(1, 1, 0.6);
-      a.translate(0, 0.17, 0);
-      a.rotateZ(0.2);
-      a.rotateX(0.18);
-      a.translate(-0.11, 1.03, 0.02);
-      const b = new THREE.CapsuleGeometry(0.075, 0.34, 6, 10);
-      b.scale(1, 1, 0.6);
-      b.translate(0, 0.17, 0);
-      b.rotateZ(-0.2);
-      b.rotateX(0.18);
-      b.translate(0.11, 1.03, 0.02);
-      return mergeGeometries([a, b])!;
+      // leaf-shaped rabbit ears (cupped face toward the front of the bunny, -z)
+      const ear = (side: number) => {
+        const g = makeBunnyEarGeometry(0.48, 0.105, 0.46, 14);
+        g.rotateY(Math.PI);
+        g.rotateZ(-side * 0.2);
+        g.rotateX(0.16);
+        g.translate(side * 0.11, 1.0, 0.01);
+        return g;
+      };
+      return mergeGeometries([ear(-1), ear(1)])!;
     })(),
   );
   const tailG = track(new THREE.SphereGeometry(0.11, 12, 8).translate(0, 0.3, 0.29));
@@ -1335,10 +1333,10 @@ export function createBrigadeScene(container: HTMLElement, opts: { lowPower: boo
 
     // camera: low, over the shoulder, gently following the herd
     const camX = leadX * 0.35;
-    const camY = portrait ? 4.6 : 3.4;
-    const camZ = portrait ? 8.6 : 7.2;
+    const camY = portrait ? 7.4 : 6.6;
+    const camZ = portrait ? 8.9 : 9.0;
     camera.position.set(camX + (Math.random() - 0.5) * f.shake * 0.5, camY + (Math.random() - 0.5) * f.shake * 0.4, camZ);
-    camera.lookAt(leadX * 0.18, portrait ? 0.2 : 0.6, -16);
+    camera.lookAt(leadX * 0.18, 0, portrait ? -13 : -15);
     sun.position.set(SUN.x * 60 + camX, SUN.y * 60, SUN.z * 60 - 8);
     sun.target.position.set(camX, 0, -8);
 
@@ -1354,7 +1352,7 @@ export function createBrigadeScene(container: HTMLElement, opts: { lowPower: boo
     camera.aspect = w / h;
     // keep the bridge comfortably framed on wide and tall screens alike
     portrait = w / h < 0.8;
-    camera.fov = portrait ? 66 : w / h > 1.6 ? 44 : 50;
+    camera.fov = portrait ? 62 : w / h > 1.6 ? 44 : 50;
     camera.updateProjectionMatrix();
     bloom?.setSize(w, h);
   };
