@@ -1,5 +1,8 @@
-// Placeholder player account. Online accounts and cloud saves aren't built yet,
-// so nobody is ever signed in; progress saves in the browser (see storage.ts).
+// Player account. On the public game this is Google sign-in through Firebase
+// (loaded only when needed); in the Claude preview nobody is signed in and
+// progress saves in the browser (see storage.ts).
+import { PUBLIC_GAME_URL, cloudAvailable } from './firebaseConfig';
+
 export interface User {
   uid: string;
   email: string | null;
@@ -7,15 +10,47 @@ export interface User {
   photoURL: string | null;
 }
 
-export const auth = { currentUser: null as User | null };
+const loadClient = () => import('./firebaseClient');
+
+export const auth = {
+  get currentUser(): User | null {
+    return clientCache?.currentUser() ?? null;
+  },
+};
+let clientCache: Awaited<ReturnType<typeof loadClient>> | null = null;
 
 export function onAuthStateChanged(_auth: unknown, cb: (user: User | null) => void): () => void {
-  const t = window.setTimeout(() => cb(null), 0);
-  return () => window.clearTimeout(t);
+  if (!cloudAvailable()) {
+    const t = window.setTimeout(() => cb(null), 0);
+    return () => window.clearTimeout(t);
+  }
+  let unsub: (() => void) | null = null;
+  let cancelled = false;
+  loadClient()
+    .then((client) => {
+      clientCache = client;
+      if (!cancelled) unsub = client.watchAuth(cb);
+    })
+    .catch(() => {
+      if (!cancelled) cb(null);
+    });
+  return () => {
+    cancelled = true;
+    unsub?.();
+  };
 }
 
 export async function signInWithGoogle(): Promise<User> {
-  throw new Error('Cloud saves are not available in this version yet.');
+  if (!cloudAvailable()) {
+    throw new Error(`Cloud saves are not available in this preview. Play at ${PUBLIC_GAME_URL} to sign in.`);
+  }
+  const client = await loadClient();
+  clientCache = client;
+  return client.signIn();
 }
 
-export async function signOutGoogle(): Promise<void> {}
+export async function signOutGoogle(): Promise<void> {
+  if (!cloudAvailable()) return;
+  const client = await loadClient();
+  await client.signOutUser();
+}

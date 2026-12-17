@@ -1,0 +1,37 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Each player's own profile and save slots: only they can read or write them.
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+
+      match /slots/{slotId} {
+        allow read, delete: if request.auth != null && request.auth.uid == uid;
+        allow create, update: if request.auth != null && request.auth.uid == uid
+          && request.resource.data.saveJson is string
+          && request.resource.data.saveJson.size() < 950000
+          && request.resource.data.slotName is string
+          && request.resource.data.slotName.size() <= 40;
+      }
+    }
+
+    // Live scoreboard: signed-in players can read it; each player writes only their own row.
+    match /leaderboard/{uid} {
+      allow read: if request.auth != null;
+      allow delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['displayName', 'score', 'level', 'levelTitle',
+             'totalClovers', 'questsCompleted', 'trialsCompleted', 'furColor', 'activeSlotName',
+             'isOnline', 'updatedAtMs'])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 30
+        && request.resource.data.score is int && request.resource.data.score >= 0
+        && request.resource.data.score < 100000000
+        && request.resource.data.level is int && request.resource.data.level >= 1
+        && request.resource.data.level <= 999
+        && request.resource.data.activeSlotName is string
+        && request.resource.data.activeSlotName.size() <= 40;
+    }
+  }
+}

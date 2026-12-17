@@ -77,7 +77,7 @@ export function ScoreboardSavesModal({
       } else if (msg.includes('popup-blocked')) {
         setAuthError('Your browser blocked the Google sign-in popup. Please allow popups for this site.');
       } else {
-        setAuthError(msg.includes('not available') ? 'Cloud saves are coming soon. Your progress is saved in this browser for now.' : 'Could not complete Google sign-in right now. Please try again.');
+        setAuthError(msg.includes('not available') ? 'Sign-in works on the public game at bunnyburrowgame.web.app. Here, your progress saves in this browser.' : 'Could not complete Google sign-in right now. Please try again.');
       }
     } finally {
       setBusyAction(false);
