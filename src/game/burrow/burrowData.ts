@@ -1,6 +1,7 @@
 // =============================================================================
 // Your Underground Burrow — pure game data & rules (no Three.js, unit-testable)
 // =============================================================================
+import { JOURNAL_FISH } from '../fishing/fishingData';
 
 // ----------------------------------------------------------------------------
 // Rooms, levels & connections
@@ -353,6 +354,12 @@ export const FURNITURE: FurnitureDef[] = [
   F('bean_bag', 'Bean Bag', 'cozy', 'bean_bag', 1, 1, 110, { interact: 'sit' }),
   F('floor_cushions', 'Floor Cushions', 'cozy', 'floor_cushions', 2, 1, 90, { interact: 'sit' }),
   F('aquarium', 'Fish Tank', 'cozy', 'aquarium', 2, 1, 360, { light: true, interact: 'lamp' }),
+  // Fishing rewards (from Oliver's tackle, Digby's aquarium room and the pond tournament)
+  F('grand_tank', 'Grand Tank', 'seaside', 'aquarium', 3, 1, 400, { light: true, interact: 'lamp', rewardOnly: true }),
+  F('trophy_cup_bronze', 'Bronze Fishing Cup', 'seaside', 'trophy_cup', 1, 1, 60, { small: true, rewardOnly: true }),
+  F('trophy_cup_silver', 'Silver Fishing Cup', 'seaside', 'trophy_cup', 1, 1, 120, { small: true, rewardOnly: true }),
+  F('trophy_cup_gold', 'Gold Fishing Cup', 'seaside', 'trophy_cup', 1, 1, 240, { small: true, rewardOnly: true }),
+  ...JOURNAL_FISH.map((f) => F(`trophy_${f.id}`, `${f.name} Trophy`, 'seaside', 'fish_trophy', 1, 1, 50, { small: true, rewardOnly: true })),
   F('laundry_basket', 'Laundry Basket', 'bath', 'laundry', 1, 1, 45),
   F('frog_fountain', 'Frog Fountain', 'grotto', 'frog_fountain', 1, 1, 270),
   F('stone_bench', 'Mossy Stone Bench', 'grotto', 'stone_bench', 2, 1, 200, { interact: 'sit' }),
@@ -506,6 +513,8 @@ export interface BurrowSave {
   rewardsClaimed: string[]; // milestone & goal keys
   goals: string[]; // completed burrow goal ids
   isNight: boolean;
+  /** Home-rating points from the fishing Aquarium Room (0-12). Optional for old saves. */
+  aquariumBonus?: number;
   lastVisitDay: number;
   purchasesToday: { day: number; ids: string[] };
   nextUid: number;
@@ -804,7 +813,7 @@ export function reviewBurrow(b: BurrowSave): ReviewBreakdown {
   const completeSets = (Object.keys(FURNITURE_SETS) as FurnitureSetId[]).filter((set) =>
     FURNITURE.filter((f) => f.set === set && !f.rewardOnly).every((f) => placedModels.has(`${set}:${f.model}`)),
   );
-  let score = roomAvg * 0.8 + Math.min(14, furnished * 4) + Math.min(15, completeSets.length * 7.5);
+  let score = roomAvg * 0.8 + Math.min(14, furnished * 4) + Math.min(15, completeSets.length * 7.5) + Math.min(12, b.aquariumBonus ?? 0);
   score = Math.round(Math.max(0, Math.min(100, score)));
   const grade = gradeFor(score);
   // a short, funny note from the Home Society

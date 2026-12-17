@@ -495,6 +495,8 @@ export interface SaveData {
   lastSavedAt: number;
   /** Your Underground Burrow (rooms, furniture, mail, reviews). Optional so old saves still load. */
   burrow?: import('./burrow/burrowData').BurrowSave;
+  /** Fishing: journal, gear, aquarium, maps… Optional so old saves still load. */
+  fishing?: import('./fishing/fishingData').FishingSave;
 }
 
 export interface CloudSaveSlotMeta {
@@ -575,6 +577,7 @@ export interface LevelInfo {
 export interface NearbyInteractable {
   id: string;
   kind:
+    | 'fishing'
     | 'landmark'
     | 'quest'
     | 'enter_house'

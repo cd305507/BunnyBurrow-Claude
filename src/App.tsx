@@ -7,6 +7,11 @@ import { BottomBar } from './components/BottomBar';
 import { BunnyBrigadeModal } from './components/BunnyBrigadeModal';
 import { BurrowModal } from './components/burrow/BurrowModal';
 import { FurnitureShopModal } from './components/FurnitureShopModal';
+import { FishingModal } from './components/fishing/FishingModal';
+import { FishingClock } from './components/fishing/FishingClock';
+import { fishingDebug, type FishingChange, type FishingSave } from './game/fishing/fishingData';
+
+if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('fishdebug')) fishingDebug.enabled = true;
 import { CostumeUnlockToast } from './components/CostumeUnlockToast';
 import { CustomizeModal } from './components/CustomizeModal';
 import { GardenModal } from './components/GardenModal';
@@ -72,7 +77,8 @@ type ActiveModal =
   | 'garden'
   | 'seed_shop'
   | 'burrow'
-  | 'furniture_shop';
+  | 'furniture_shop'
+  | 'fishing';
 
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
@@ -85,6 +91,7 @@ export default function App() {
   const [settings, setSettings] = useState<GameSettings>(initialSaveRef.current.settings);
   const [activeModal, setActiveModal] = useState<ActiveModal>('none');
   const [selectedGardenPatchId, setSelectedGardenPatchId] = useState<number | null>(null);
+  const [fishingTarget, setFishingTarget] = useState<string>(() => (fishingDebug.enabled && new URLSearchParams(window.location.search).get('openfishing')) || 'pond');
   const [contextLost, setContextLost] = useState(false);
   const [doorFading, setDoorFading] = useState(false);
   const [activeToast, setActiveToast] = useState<HudToast | null>(null);
@@ -267,6 +274,10 @@ export default function App() {
         }
         setActiveModal((current) => (current === action ? 'none' : action));
       },
+      onOpenFishing: (target) => {
+        setFishingTarget(target);
+        setActiveModal('fishing');
+      },
       onOpenGardenPatch: (patchId) => {
         setSelectedGardenPatchId(patchId);
         setActiveModal('garden');
@@ -311,6 +322,7 @@ export default function App() {
       },
     });
     engineRef.current = engine;
+    if (fishingDebug.enabled && new URLSearchParams(window.location.search).get('openfishing')) window.setTimeout(() => setActiveModal('fishing'), 600);
 
     return () => {
       if (cloudSyncTimerRef.current !== null) {
@@ -608,6 +620,11 @@ export default function App() {
     [],
   );
 
+  const commitFishing = useCallback(
+    (next: FishingSave, change?: FishingChange) => engineRef.current?.commitFishing(next, change) ?? false,
+    [],
+  );
+
   const handleFinishBrigadeRun = useCallback(
     (scoreEarned: number, xpEarned: number, bonusCarrots: number, bossesBeaten = 0) => {
       engineRef.current?.recordBrigadeResult(scoreEarned, xpEarned, bonusCarrots, bossesBeaten);
@@ -812,6 +829,12 @@ export default function App() {
             returnToBurrowRef.current = false;
           }}
         />
+      )}
+
+      {activeModal === 'none' && <FishingClock />}
+
+      {activeModal === 'fishing' && (
+        <FishingModal key={fishingTarget} target={fishingTarget} getSave={getSaveForBurrow} commitFishing={commitFishing} onClose={() => setActiveModal('none')} />
       )}
 
       {activeModal === 'furniture_shop' && (

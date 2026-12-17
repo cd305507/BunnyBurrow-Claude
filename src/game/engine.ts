@@ -13,6 +13,7 @@ import {
   COSTUME_BUBBLES,
   CostumeBubbleDef,
   createCostumeBubbleSystem,
+  getCostumeBubbleByKey,
   getCostumeUnlockEvent,
 } from './costumes';
 import { buildWorldEnvironment } from './environment';
@@ -109,6 +110,8 @@ import {
   getTerrainHeight,
   getWalkableHeight,
 } from './worldData';
+import { createFishingWorld, nearestFishingPlace } from './fishing/fishingWorld';
+import { FishingChange, FishingSave, aquariumBonus, canCarryBait, gameHour, normalizeFishing, phaseAt } from './fishing/fishingData';
 import { MerchantTradeOffer, createWorldEventsSystem } from './worldEvents';
 import { BRIGADE_UPGRADE_COSTS } from '../components/BunnyBrigadeModal';
 
@@ -138,6 +141,8 @@ export interface EngineCallbacks {
   onCostumeUnlock?: (event: CostumeUnlockEvent) => void;
   onOpenGardenPatch?: (patchId: number) => void;
   onSaveChange?: (save: SaveData, regionName: string, immediate: boolean) => void;
+  /** Open fishing at a spot id ('pond' | 'brook' | 'falls'), or 'dig:<mapId>' to dig up a treasure map chest. */
+  onOpenFishing?: (target: string) => void;
 }
 
 export interface BunnyburrowEngine {
@@ -166,6 +171,8 @@ export interface BunnyburrowEngine {
   executeMerchantTrade: (offer: MerchantTradeOffer) => boolean;
   /** Apply a burrow change, paying carrots/golden carrots (negative = receive). False if unaffordable. */
   commitBurrow: (next: BurrowSave, cost?: { carrots?: number; golden?: number; xp?: number }) => boolean;
+  /** Apply a fishing change (resource deltas: negative = spend). False if unaffordable. */
+  commitFishing: (next: FishingSave, change?: FishingChange) => boolean;
   regrowCountryside: () => number;
   getSaveData: () => SaveData;
   loadSave: (nextSave: SaveData) => void;
@@ -289,6 +296,7 @@ export function mountBunnyburrowEngine(
   const rimLight = new THREE.DirectionalLight(0xbbe3ff, 0.22);
   rimLight.position.set(-40, 24, -36);
   scene.add(rimLight);
+  const fishingWorld = createFishingWorld(scene, { lowPower: isLowPower || isSoftwareGl });
 
   // ---------------------------------------------------------------------------
   // 3. Camera
@@ -1945,7 +1953,50 @@ export function mountBunnyburrowEngine(
     });
   };
 
+  // ---- Fishing helpers ----
+  const fishingSave = () => (saveState.fishing = normalizeFishing(saveState.fishing));
+  const grantFirstRod = () => {
+    const f = fishingSave();
+    if (f.hasRod) return;
+    f.hasRod = true;
+    if (!f.rods.includes('twig')) f.rods.push('twig');
+    f.rod = 'twig';
+    emitToast({ kind: 'quest', title: 'Oliver gave you a Twig Rod!', subtitle: 'New quest: Catch your first fish. Find a dock or fishing sign.' });
+    persistProgress(true);
+  };
+  const openFishing = (target: string) => {
+    bunnyAudio.playInteract();
+    if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
+    callbacks.onOpenFishing?.(target);
+  };
+  const nearbyDigMap = () => {
+    const f = saveState.fishing;
+    if (!f || currentInterior) return null;
+    return f.maps.find((m) => Math.hypot(playerPos.x - m.x, playerPos.z - m.z) <= 2.6) ?? null;
+  };
+  /** Returns true if the interaction was a fishing one. */
+  const tryFishingInteract = (): boolean => {
+    if (currentInterior) return false;
+    const map = nearbyDigMap();
+    if (map) { openFishing(`dig:${map.id}`); return true; }
+    const place = nearestFishingPlace(playerPos.x, playerPos.z);
+    if (!place) return false;
+    if (place.id === 'ice_sign') { emitToast({ kind: 'info', title: 'Ice fishing coming soon', subtitle: 'Pebble Peak is still frozen solid. Check back later!' }); return true; }
+    if (!fishingSave().hasRod) { emitToast({ kind: 'info', title: 'You need a fishing rod', subtitle: "Oliver at the market stall has a free one for you!" }); return true; }
+    openFishing(place.id);
+    return true;
+  };
+  let grubTimer = 30;
+
   const talkToNpcDef = (def: NpcDef) => {
+    if (saveState.fishing?.letter?.to === def.id) {
+      saveState.fishing.letter = null;
+      saveState.fishing.lettersDelivered += 1;
+      saveState.carrots += 15;
+      awardXp(30, true);
+      emitToast({ kind: 'quest', title: `Delivered the soggy letter to ${def.name}!`, subtitle: '“Oh my! I thought this was lost forever.” +15 carrots' });
+      persistProgress(true);
+    }
     const isFirstMeeting = !saveState.befriendedNpcs.includes(def.id);
     activeChatNpcId = def.id;
     npcs.triggerTalk(def.id);
@@ -2427,6 +2478,8 @@ export function mountBunnyburrowEngine(
       return;
     }
 
+    if (tryFishingInteract()) return;
+
     if (!currentInterior && Math.hypot(playerPos.x - FURNITURE_SHOP_FRONT.x, playerPos.z - FURNITURE_SHOP_FRONT.z) <= 2.6) {
       bunnyAudio.playInteract();
       if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
@@ -2461,6 +2514,7 @@ export function mountBunnyburrowEngine(
       if (document.pointerLockElement === renderer.domElement) {
         document.exitPointerLock();
       }
+      grantFirstRod();
       callbacks.onShortcut('seed_shop');
       return;
     }
@@ -2740,6 +2794,7 @@ export function mountBunnyburrowEngine(
         if (document.pointerLockElement === renderer.domElement) {
           document.exitPointerLock();
         }
+        grantFirstRod();
         callbacks.onShortcut('seed_shop');
       },
       2,
@@ -3183,6 +3238,14 @@ export function mountBunnyburrowEngine(
         description: 'Upgraded Starlight Wishing Fountain',
         canAct: wishingWellCooldown <= 0,
       };
+    } else if (!currentInterior && (nearbyDigMap() || nearestFishingPlace(playerPos.x, playerPos.z))) {
+      const map = nearbyDigMap();
+      const place = nearestFishingPlace(playerPos.x, playerPos.z);
+      nearbyInteractable = map
+        ? { id: 'fishing_dig', kind: 'fishing', label: 'X marks the spot! Dig for treasure', actionShort: 'Dig', description: 'From a message in a bottle', canAct: true }
+        : place!.id === 'ice_sign'
+          ? { id: 'ice_sign', kind: 'fishing', label: 'Ice fishing coming soon', actionShort: 'Read sign', description: 'Pebble Peak', canAct: true }
+          : { id: `fishing_${place!.id}`, kind: 'fishing', label: place!.label, actionShort: 'Cast line', description: saveState.fishing?.hasRod ? 'Fishing spot' : 'Get a free rod from Oliver first', canAct: true };
     } else if (Math.hypot(playerPos.x - FURNITURE_SHOP_FRONT.x, playerPos.z - FURNITURE_SHOP_FRONT.z) <= 2.6) {
       nearbyInteractable = {
         id: 'furniture_shop',
@@ -4095,6 +4158,22 @@ export function mountBunnyburrowEngine(
       sunLight.position.set(playerPos.x + 35, playerPos.y + 52, playerPos.z + 28);
       sunLight.target.position.copy(playerPos);
 
+      fishingWorld.update(dt, elapsed, {
+        playerX: playerPos.x, playerY: playerPos.y, playerZ: playerPos.z, outdoors: !currentInterior,
+        sky: skyColor, fog: outdoorFog, hemi: hemiLight, sun: sunLight, scene,
+        ripple: (x, y, z, sc) => reactiveWorld.spawnWaterRipple(x, y, z, sc),
+      });
+      // Glow Grubs: found while wandering Whispering Woods at night
+      grubTimer -= dt;
+      if (grubTimer <= 0) {
+        grubTimer = 40;
+        const f = saveState.fishing;
+        if (f?.hasRod && !currentInterior && playerPos.x < -15 && playerPos.z < -20 && phaseAt(gameHour()) === 'night' && canCarryBait(f, 'glow_grub')) {
+          f.bait.glow_grub = (f.bait.glow_grub ?? 0) + 1;
+          emitToast({ kind: 'info', title: '+1 Glow Grub', subtitle: 'A glowing bait for night fishing.' });
+        }
+      }
+
       hudAccumulator += dt;
       if (hudAccumulator >= 0.08) {
         hudAccumulator = 0;
@@ -4387,6 +4466,33 @@ export function mountBunnyburrowEngine(
       pushHudSnapshot(false);
       return true;
     },
+    commitFishing: (next, change = {}) => {
+      const d = (v?: number) => Math.round(v ?? 0);
+      const c = d(change.carrots), g = d(change.golden), b = d(change.berries), cl = d(change.clovers);
+      if (saveState.carrots + c < 0 || saveState.goldenCarrots + g < 0 || saveState.berries + b < 0 || saveState.clovers + cl < 0) return false;
+      saveState.carrots += c;
+      saveState.goldenCarrots += g;
+      saveState.berries += b;
+      saveState.clovers += cl;
+      saveState.fishing = normalizeFishing(JSON.parse(JSON.stringify(next)));
+      if (change.xp) awardXp(change.xp, true);
+      if (saveState.burrow) {
+        const burrow = saveState.burrow;
+        for (const id of change.furnitureIds ?? []) if (FURNITURE_BY_ID[id]) {
+          burrow.inventory[id] = (burrow.inventory[id] ?? 0) + 1;
+          if (!burrow.catalog.includes(id)) burrow.catalog.push(id);
+        }
+        burrow.aquariumBonus = aquariumBonus(saveState.fishing);
+      }
+      if (change.costumeKey) {
+        const def = getCostumeBubbleByKey(change.costumeKey);
+        if (def) handlePopCostumeBubble(def);
+      }
+      if (change.toast) emitToast({ kind: 'info', ...change.toast });
+      persistProgress(true);
+      pushHudSnapshot(false);
+      return true;
+    },
     executeMerchantTrade: (offer: MerchantTradeOffer) => {
       if (!canAffordCost(offer.cost)) return false;
       spendCost(offer.cost);
@@ -4444,6 +4550,7 @@ export function mountBunnyburrowEngine(
     triggerSqueak,
     dispose: () => {
       disposed = true;
+      fishingWorld.dispose();
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       clearTimeout(welcomeBackTimer);
