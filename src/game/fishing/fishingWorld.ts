@@ -1,5 +1,6 @@
 // In-world fishing pieces: docks & signs, a gentle day/night cycle, light rain, Saturday fireflies.
 import * as THREE from 'three';
+import { bankPoint, nearestRiverIndex } from '../river';
 import { POND_CENTER, POND_RADIUS, getStreamCenterX, getTerrainHeight, getPondWaterY } from '../worldData';
 import { SpotId, gameHour, phaseAt, weatherAt, virtualNow } from './fishingData';
 
@@ -14,9 +15,15 @@ const BROOK_Z = 20;
 export const FALLS_POOL = { x: -62, z: -58 };
 const SECRET_LOG = { x: -55.5, z: -52.5 };
 
+// A flat rock on the village (west) bank of the Bramble River, a little north of the pond-path bridge.
+function brookRock(): { x: number; z: number } {
+  const p = bankPoint(nearestRiverIndex(getStreamCenterX(BROOK_Z), BROOK_Z) - 6, 1, 1.4);
+  return { x: p.x, z: p.z };
+}
+
 export const FISHING_PLACES: FishingSpotPlace[] = [
   { id: 'pond', x: POND_CENTER.x + pondDir.x * (POND_RADIUS + 0.4), z: POND_CENTER.z + pondDir.z * (POND_RADIUS + 0.4), label: 'Dragonfly Pond Dock', radius: 2.4 },
-  { id: 'brook', x: getStreamCenterX(BROOK_Z) - 5.4, z: BROOK_Z, label: 'Babbling Brook Rock', radius: 2.2 },
+  { id: 'brook', ...brookRock(), label: 'Bramble River Rock', radius: 2.2 },
   { id: 'falls', x: FALLS_POOL.x + 3.4, z: FALLS_POOL.z + 2.2, label: 'Hidden Waterfall Pool', radius: 2.2 },
   { id: 'ice_sign', x: -40, z: 84, label: 'Ice fishing (Pebble Peak)', radius: 2.4 },
 ];
@@ -98,7 +105,7 @@ export function createFishingWorld(scene: THREE.Scene, opts: { lowPower: boolean
     rock.position.set(p.x + 0.6, getTerrainHeight(p.x + 0.6, p.z) + 0.1, p.z);
     rock.receiveShadow = true;
     root.add(rock);
-    addSign(root, p.x - 1.4, p.z + 1.2, 'Babbling Brook\nFishing Spot', Math.PI / 2);
+    addSign(root, p.x - 1.4, p.z + 1.2, 'Bramble River\nFishing Spot', Math.PI / 2);
   }
   // Hidden waterfall pool in the woods, behind a mossy log
   {

@@ -6,6 +6,9 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { bunnyAudio } from './audio';
+import { BOAT_TYPES, SPEEDBOAT_CARROTS, SPEEDBOAT_LEVEL, createBoatSystem } from './boats';
+import { riverAt, riverCurrent } from './river';
+import { BASKET_APPLES, BASKET_REFILL_MS, TREE_APPLES, TREE_REGROW_MS, createOrchard, isRipe, nearestAppleSpot } from './orchard';
 import { BabyKeepOutZone, createBabyBunnySystem } from './babyBunnies';
 import { createBunnyRig } from './bunnyModel';
 import { createCollectiblesSystem } from './collectibles';
@@ -89,6 +92,9 @@ import {
   HouseDoorDef,
   LANDMARKS,
   NORTH_BRIDGE_X,
+  POND_CENTER,
+  POND_ISLAND_RADIUS,
+  POND_RADIUS,
   NORTH_BRIDGE_Z,
   NPCS,
   ORDER_BOARD_POS,
@@ -379,6 +385,87 @@ export function mountBunnyburrowEngine(
   const reactiveWorld = createReactiveWorldSystem();
   scene.add(reactiveWorld.group);
 
+  // Bramble River boats
+  const boats = createBoatSystem(scene, {
+    pond: { x: POND_CENTER.x, z: POND_CENTER.z, r: POND_RADIUS, island: POND_ISLAND_RADIUS, y: getPondWaterY() },
+    splash: (x, y, z, size) => reactiveWorld.spawnWaterRipple(x, y + 0.02, z, size),
+    playSplash: () => bunnyAudio.playSplash(),
+  });
+  if (saveState.boating?.favorite) boats.placeFavorite(saveState.boating.favorite);
+  // hidden test hook (only with ?bbtest in the address)
+  if (typeof location !== 'undefined' && location.search.includes('bbtest')) {
+    (window as unknown as { __bbBoats: unknown }).__bbBoats = {
+      place: (x: number, z: number, yaw: number) => {
+        const b = boats.riding;
+        if (!b) return false;
+        b.x = x; b.z = z; b.yaw = yaw; b.vrx = Math.sin(yaw) * 8; b.vrz = Math.cos(yaw) * 8;
+        b.y = riverAt(x, z)?.sample.y ?? b.y;
+        return true;
+      },
+      state: () => {
+        const b = boats.riding;
+        return b ? { x: b.x, y: b.y, z: b.z, air: b.airborne, kind: b.kind, swim: isSwimming } : { swim: isSwimming, p: [playerPos.x, playerPos.y, playerPos.z] };
+      },
+    };
+  }
+  let ridingBoat = false;
+  let lastPromptKind: string | null = null;
+  let boatBumpedThisRun = false;
+  let boatCamExtra = 0;
+  let isSwimming = false;
+  const _seat = new THREE.Vector3();
+
+  // Apple Orchard
+  const orchard = createOrchard(scene, getTerrainHeight, materials.woodBark);
+  const syncOrchard = () => orchard.sync(saveState.appleHarvests ?? {}, saveState.appleHarvests ?? {});
+  syncOrchard();
+  let orchardSyncTimer = 0;
+  const nearbyApples = () => {
+    if (currentInterior) return null;
+    const near = nearestAppleSpot(playerPos.x, playerPos.z, 2.4);
+    if (!near) return null;
+    const ripe = isRipe(saveState.appleHarvests?.[near.spot.id], near.kind === 'tree' ? TREE_REGROW_MS : BASKET_REFILL_MS);
+    return { ...near, ripe };
+  };
+  const harvestApples = () => {
+    const near = nearbyApples();
+    if (!near) return false;
+    if (!near.ripe) {
+      emitToast({ kind: 'info', title: near.kind === 'tree' ? 'No ripe apples yet' : 'This basket is empty', subtitle: near.kind === 'tree' ? 'Apples regrow in a few minutes.' : 'Baskets refill in about 15 minutes.' });
+      return true;
+    }
+    const n = near.kind === 'tree' ? TREE_APPLES : BASKET_APPLES;
+    saveState.apples = (saveState.apples ?? 0) + n;
+    (saveState.appleHarvests ??= {})[near.spot.id] = Date.now();
+    if (near.kind === 'tree') orchard.shake(near.spot.id);
+    syncOrchard();
+    awardXp(near.kind === 'tree' ? 6 : 10);
+    bunnyAudio.playCloverCollect();
+    collectibles.spawnEffectBurst(near.spot.x, getTerrainHeight(near.spot.x, near.spot.z) + 1.4, near.spot.z, 'petal', 10);
+    emitToast({ kind: 'carrot', title: `+${n} Apples`, subtitle: near.kind === 'tree' ? 'Fresh from the Apple Orchard!' : 'A whole harvest basket!' });
+    persistProgress(true);
+    return true;
+  };
+
+  // Tiny life vest the bunny wears while boating
+  const lifeVest = new THREE.Group();
+  {
+    const vestMat = new THREE.MeshStandardMaterial({ color: 0xff7a3d, roughness: 0.6 });
+    const strapMat = new THREE.MeshStandardMaterial({ color: 0xfff3d6, roughness: 0.7 });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.11, 10, 24), vestMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.scale.set(1, 1.15, 1.25);
+    lifeVest.add(ring);
+    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.03, 6, 24), strapMat);
+    strap.rotation.x = Math.PI / 2;
+    strap.scale.set(1.05, 1.2, 1);
+    strap.position.y = 0.05;
+    lifeVest.add(strap);
+    lifeVest.position.set(0, 0.62, 0.02);
+    lifeVest.visible = false;
+    bunny.root.add(lifeVest);
+  }
+
   const villageProjects = createVillageProjectsSystem(materials);
   villageProjects.syncBuilt(saveState.builtProjects);
   setGardenGrowthSpeed(saveState.builtProjects.includes('greenhouse') ? 1 / 0.7 : 1);
@@ -519,8 +606,24 @@ export function mountBunnyburrowEngine(
         ) < 12,
     ) ?? null;
 
-  const getGroundY = (x: number, z: number, actorY?: number) =>
-    currentInterior ? 0 : getWalkableHeight(x, z, actorY);
+  /** Water surface and depth at (x, z) (river, pond channel or Dragonfly Pond), or null on dry land. */
+  const waterHere = (x: number, z: number): { y: number; depth: number } | null => {
+    const hit = riverAt(x, z);
+    let wy: number | null = hit && hit.dist <= hit.sample.hw + 0.3 ? hit.sample.y : null;
+    if (wy === null && getPondOffset(x, z) < -0.05) wy = getPondWaterY();
+    if (wy === null) return null;
+    const depth = wy - getTerrainHeight(x, z);
+    return depth > 0.05 ? { y: wy, depth } : null;
+  };
+  const SWIM_DEPTH = 0.8;
+  const getGroundY = (x: number, z: number, actorY?: number) => {
+    if (currentInterior) return 0;
+    const walk = getWalkableHeight(x, z, actorY);
+    const w = waterHere(x, z);
+    // deep water: the bunny floats and swims at the surface
+    if (w && w.depth > SWIM_DEPTH) return Math.max(walk, w.y - 0.5);
+    return walk;
+  };
 
   const getSurfaceAt = (x: number, y: number, z: number): 'grass' | 'wood' | 'water' | 'leaves' => {
     if (currentInterior) return 'wood';
@@ -1172,7 +1275,7 @@ export function mountBunnyburrowEngine(
     dt = 0.016,
     snapSpring = false,
   ) => {
-    const baseDist = currentInterior ? Math.min(cameraDistance, 6.2) : cameraDistance;
+    const baseDist = currentInterior ? Math.min(cameraDistance, 6.2) : cameraDistance + boatCamExtra;
     outTarget.set(playerPos.x, playerPos.y + 1.15, playerPos.z);
 
     let targetSpringDist = baseDist;
@@ -2392,7 +2495,69 @@ export function mountBunnyburrowEngine(
     pushHudSnapshot(false);
   };
 
+  const boardBoat = (b: NonNullable<ReturnType<typeof boats.nearestParked>>) => {
+    const boating = (saveState.boating ??= { unlocked: ['leaf', 'walnut', 'lily', 'canoe'], favorite: null, rides: 0, bigAirs: 0 });
+    if (b.kind === 'speedboat' && !boating.unlocked.includes('speedboat')) {
+      if (saveState.level >= SPEEDBOAT_LEVEL) {
+        boating.unlocked.push('speedboat');
+        emitToast({ kind: 'quest', title: 'Carrot Speedboat unlocked!', subtitle: `You reached level ${SPEEDBOAT_LEVEL}. Hold Shift (or tap Boost) for a burst of speed.` });
+      } else if (saveState.carrots >= SPEEDBOAT_CARROTS) {
+        saveState.carrots -= SPEEDBOAT_CARROTS;
+        boating.unlocked.push('speedboat');
+        emitToast({ kind: 'carrot', title: 'Carrot Speedboat unlocked!', subtitle: `-${SPEEDBOAT_CARROTS} carrots. Vroom! Hold Shift (or tap Boost).` });
+      } else {
+        emitToast({ kind: 'info', title: 'Carrot Speedboat is locked', subtitle: `Reach level ${SPEEDBOAT_LEVEL}, or bring ${SPEEDBOAT_CARROTS} carrots.` });
+        return;
+      }
+    }
+    boats.board(b);
+    ridingBoat = true;
+    boatBumpedThisRun = false;
+    jumpBufferTimer = 0;
+    verticalVel = 0;
+    boating.favorite = b.kind;
+    boating.rides += 1;
+    if (boating.rides === 1) {
+      awardXp(40);
+      emitToast({ kind: 'quest', title: 'Your first boat ride!', subtitle: 'Steer with WASD or the joystick · Shift / Boost to go fast · E to hop out · +40 XP' });
+    } else {
+      emitToast({ kind: 'info', title: `Hopped into the ${BOAT_TYPES[b.kind].name}`, subtitle: 'Steer to a bank or dock, then press E to hop out.' });
+    }
+    bunnyAudio.playInteract();
+    persistProgress(true);
+  };
+
+  const hopOutOfBoat = (): boolean => {
+    const b = boats.riding;
+    if (!b) return false;
+    const spot = boats.hopOutSpot(b);
+    if (!spot) {
+      emitToast({ kind: 'info', title: 'Too far from shore', subtitle: 'Steer next to a bank or dock to hop out.' });
+      return false;
+    }
+    boats.leave();
+    ridingBoat = false;
+    playerPos.set(spot.x, getWalkableHeight(spot.x, spot.z) + 0.05, spot.z);
+    verticalVel = 4;
+    isGrounded = false;
+    bunnyAudio.playHop(true);
+    persistProgress(true);
+    return true;
+  };
+
   const handleInteract = () => {
+    if (ridingBoat) {
+      hopOutOfBoat();
+      return;
+    }
+    if (!currentInterior && lastPromptKind === 'apples' && harvestApples()) return;
+    if (!currentInterior && lastPromptKind === 'boat') {
+      const parked = boats.nearestParked(playerPos.x, playerPos.z, 3.4);
+      if (parked) {
+        boardBoat(parked);
+        return;
+      }
+    }
     if (!currentInterior) {
       const nearbyBubble = costumeBubbles.getNearestUncollected(
         playerPos.x,
@@ -2621,7 +2786,7 @@ export function mountBunnyburrowEngine(
     keys.add(e.code);
     if (e.code === 'Space') {
       e.preventDefault();
-      jumpBufferTimer = 0.14;
+      if (!ridingBoat) jumpBufferTimer = 0.14;
     } else if (e.code === 'KeyF') {
       triggerSqueak();
     } else if (e.code === 'KeyE' || e.code === 'Enter' || e.code === 'NumpadEnter') {
@@ -3454,6 +3619,44 @@ export function mountBunnyburrowEngine(
       }
     }
 
+    // Boats: riding always shows Hop out; otherwise a parked boat nearby offers Hop in
+    if (!currentInterior && ridingBoat && boats.riding) {
+      const spot = boats.hopOutSpot(boats.riding);
+      nearbyInteractable = {
+        id: 'boat_hop_out',
+        kind: 'boat',
+        label: spot ? `Hop out of the ${BOAT_TYPES[boats.riding.kind].name}` : `${BOAT_TYPES[boats.riding.kind].name} · steer to a bank or dock to hop out`,
+        actionShort: 'Hop out',
+        description: 'Shift / Boost to go fast',
+        canAct: !!spot,
+      };
+    } else if (!currentInterior && !nearbyInteractable && nearbyApples()) {
+      const ap = nearbyApples()!;
+      nearbyInteractable = {
+        id: ap.spot.id,
+        kind: 'apples',
+        label: ap.kind === 'tree' ? (ap.ripe ? 'Shake the apple tree' : 'Apples are still growing') : ap.ripe ? 'Collect the apple basket' : 'Empty apple basket',
+        actionShort: ap.kind === 'tree' ? 'Shake tree' : 'Collect',
+        description: ap.kind === 'tree' ? `+${TREE_APPLES} apples` : `+${BASKET_APPLES} apples`,
+        canAct: ap.ripe,
+      };
+    } else if (!currentInterior && !nearbyInteractable) {
+      const parked = boats.nearestParked(playerPos.x, playerPos.z, 3.2);
+      if (parked) {
+        const t = BOAT_TYPES[parked.kind];
+        const locked = parked.kind === 'speedboat' && !(saveState.boating?.unlocked ?? []).includes('speedboat') && saveState.level < SPEEDBOAT_LEVEL;
+        nearbyInteractable = {
+          id: `boat_${parked.id}`,
+          kind: 'boat',
+          label: locked ? `${t.name}: unlock at level ${SPEEDBOAT_LEVEL} or for ${SPEEDBOAT_CARROTS} carrots` : `Hop in: ${t.name}`,
+          actionShort: locked ? (saveState.carrots >= SPEEDBOAT_CARROTS ? `Buy (${SPEEDBOAT_CARROTS} carrots)` : 'Locked') : 'Hop in',
+          description: t.blurb,
+          canAct: !locked || saveState.carrots >= SPEEDBOAT_CARROTS,
+        };
+      }
+    }
+    lastPromptKind = nearbyInteractable?.kind ?? null;
+
     const trackedGoal = resolveTrackedGoal();
     if (currentInterior) {
       worldEnv.setWaypoint(null, null);
@@ -3491,6 +3694,7 @@ export function mountBunnyburrowEngine(
       goldenCarrots: saveState.goldenCarrots,
       clovers: saveState.clovers,
       berries: saveState.berries,
+      apples: saveState.apples ?? 0,
       mushrooms: saveState.mushrooms,
       ordersCompleted: saveState.ordersCompleted,
       trialsCompleted: saveState.trialsCompleted,
@@ -3533,6 +3737,8 @@ export function mountBunnyburrowEngine(
       isAirborne: !isGrounded,
       isPointerLocked: document.pointerLockElement === renderer.domElement,
       lastSavedAt: saveState.lastSavedAt,
+      boating: ridingBoat && boats.riding ? { kind: boats.riding.kind, name: BOAT_TYPES[boats.riding.kind].name } : null,
+      swimming: isSwimming,
     });
   };
 
@@ -3640,7 +3846,16 @@ export function mountBunnyburrowEngine(
       _moveDir.addScaledVector(_right, moveRight);
 
       let horizSpeed = 0;
-      if (_moveDir.lengthSq() > 0.002) {
+      const waterNow = !currentInterior && !ridingBoat ? waterHere(playerPos.x, playerPos.z) : null;
+      isSwimming = !!waterNow && waterNow.depth > SWIM_DEPTH && playerPos.y <= waterNow.y - 0.15;
+      const isWading = !!waterNow && !isSwimming && waterNow.depth > 0.3 && isGrounded;
+      if (isSwimming) {
+        // the current carries swimmers gently downstream
+        const cur = riverCurrent(playerPos.x, playerPos.z);
+        playerPos.x += cur.x * 0.45 * dt;
+        playerPos.z += cur.z * 0.45 * dt;
+      }
+      if (_moveDir.lengthSq() > 0.002 && !ridingBoat) {
         _moveDir.normalize();
         const inVillagePromenade =
           !currentInterior &&
@@ -3648,8 +3863,9 @@ export function mountBunnyburrowEngine(
           getRegionAt(playerPos.x, playerPos.z).id === 'village';
         const buffMult = (speedBuffTimer > 0 ? 1.24 : 1.0) * (inVillagePromenade ? 1.12 : 1.0);
         // Desktop walks a little brisker (still clearly slower than a sprint)
-        const walkSpeed = isLowPower ? 9.6 : 11.6;
-        const maxSpeed = (isTurboZoomie ? 28 : isSprinting ? 15.4 : walkSpeed) * buffMult;
+        const walkSpeed = isLowPower ? 10.4 : 12.6;
+        const waterMult = isSwimming ? 0.48 : isWading ? 0.78 : 1;
+        const maxSpeed = (isTurboZoomie ? 30 : isSprinting ? 16.6 : walkSpeed) * buffMult * waterMult;
         const speedScale =
           Math.abs(virtualMoveX) > 0.05 || Math.abs(virtualMoveY) > 0.05
             ? Math.max(0.38, analogMag)
@@ -3685,6 +3901,30 @@ export function mountBunnyburrowEngine(
             }
           }
         }
+      }
+
+      if (ridingBoat && boats.riding) {
+        const hasStick = _moveDir.lengthSq() > 0.002;
+        if (hasStick) _moveDir.normalize();
+        const res = boats.step(dt, elapsed, {
+          dirX: _moveDir.x,
+          dirZ: _moveDir.z,
+          mag: hasStick ? Math.max(0.35, analogMag) : 0,
+          boost: keySprint || virtualSprint || keys.has('Space'),
+        });
+        if (res.bumped) boatBumpedThisRun = true;
+        if (res.bigAir > 0) {
+          const boating = saveState.boating;
+          if (boating) boating.bigAirs += 1;
+          const xp = res.bigAir > 3 ? 40 : 20;
+          awardXp(xp);
+          awardScore(res.bigAir > 3 ? 60 : 30);
+          emitToast({ kind: 'xp', title: 'Big Air!', subtitle: `${res.bigAir.toFixed(1)} m drop · +${xp} XP` });
+        }
+        const maxS = BOAT_TYPES[boats.riding.kind].maxSpeed;
+        boatCamExtra = THREE.MathUtils.damp(boatCamExtra, 1.4 + Math.min(1.6, res.speed / maxS) * 2.2, 3, dt);
+      } else {
+        boatCamExtra = THREE.MathUtils.damp(boatCamExtra, 0, 3, dt);
       }
 
       const bunnyRadius = 0.45;
@@ -4044,8 +4284,19 @@ export function mountBunnyburrowEngine(
         squeakTimer = Math.max(0, squeakTimer - dt);
       }
 
+      if (ridingBoat && boats.riding) {
+        boats.seat(playerPos);
+        playerYaw = boats.riding.yaw;
+        isGrounded = true;
+        verticalVel = 0;
+        horizSpeed = 0;
+      }
       bunny.root.position.copy(playerPos);
       bunny.root.rotation.y = playerYaw;
+      // swimming: lean forward and bob; boating: sit tight in a life vest
+      bunny.root.rotation.x = isSwimming ? -0.32 : 0;
+      if (isSwimming) bunny.root.position.y += Math.sin(elapsed * 5.5) * 0.05;
+      lifeVest.visible = ridingBoat;
       bunny.contactShadow.position.y = Math.max(0.02, groundY - playerPos.y + 0.02);
       const heightAboveGround = Math.max(0, playerPos.y - groundY);
       bunny.contactShadow.scale.setScalar(Math.max(0.45, 1 - heightAboveGround * 0.18));
@@ -4165,6 +4416,10 @@ export function mountBunnyburrowEngine(
       sunLight.position.set(playerPos.x + 35, playerPos.y + 52, playerPos.z + 28);
       sunLight.target.position.copy(playerPos);
 
+      if (!currentInterior) boats.update(dt, elapsed, playerPos.x, playerPos.z);
+      orchard.update(dt);
+      orchardSyncTimer += dt;
+      if (orchardSyncTimer > 5) { orchardSyncTimer = 0; syncOrchard(); }
       fishingWorld.update(dt, elapsed, {
         playerX: playerPos.x, playerY: playerPos.y, playerZ: playerPos.z, outdoors: !currentInterior,
         sky: skyColor, fog: outdoorFog, hemi: hemiLight, sun: sunLight, scene,
@@ -4325,7 +4580,8 @@ export function mountBunnyburrowEngine(
     triggerJump: () => {
       if (paused) return;
       bunnyAudio.unlock();
-      jumpBufferTimer = 0.14;
+      if (ridingBoat) boats.pulseBoost();
+      else jumpBufferTimer = 0.14;
     },
     triggerInteract: () => {
       if (paused) return;
@@ -4558,6 +4814,8 @@ export function mountBunnyburrowEngine(
     dispose: () => {
       disposed = true;
       fishingWorld.dispose();
+      boats.dispose();
+      orchard.dispose();
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       clearTimeout(welcomeBackTimer);

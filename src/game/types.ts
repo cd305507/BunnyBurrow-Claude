@@ -468,6 +468,7 @@ export interface SaveData {
   goldenCarrots: number;
   clovers: number;
   berries: number;
+  apples?: number;
   mushrooms: number;
   ordersCompleted: number;
   trialsCompleted: number;
@@ -496,6 +497,10 @@ export interface SaveData {
   burrow?: import('./burrow/burrowData').BurrowSave;
   /** Fishing: journal, gear, aquarium, maps… Optional so old saves still load. */
   fishing?: import('./fishing/fishingData').FishingSave;
+  /** Apple Orchard: harvest timestamps per tree/basket id */
+  appleHarvests?: Record<string, number>;
+  /** Bramble River boating progress */
+  boating?: BoatingSave;
 }
 
 export interface CloudSaveSlotMeta {
@@ -573,10 +578,20 @@ export interface LevelInfo {
   progress: number;
 }
 
+export type BoatKindId = 'leaf' | 'walnut' | 'lily' | 'canoe' | 'speedboat';
+export interface BoatingSave {
+  unlocked: BoatKindId[];
+  favorite: BoatKindId | null;
+  rides: number;
+  bigAirs: number;
+}
+
 export interface NearbyInteractable {
   id: string;
   kind:
     | 'fishing'
+    | 'boat'
+    | 'apples'
     | 'landmark'
     | 'quest'
     | 'enter_house'
@@ -619,6 +634,7 @@ export interface HudSnapshot {
   goldenCarrots: number;
   clovers: number;
   berries: number;
+  apples?: number;
   mushrooms: number;
   ordersCompleted: number;
   trialsCompleted: number;
@@ -654,6 +670,10 @@ export interface HudSnapshot {
   isAirborne: boolean;
   isPointerLocked: boolean;
   lastSavedAt: number;
+  /** Set while riding a boat (touch Hop button becomes Boost) */
+  boating?: { kind: BoatKindId; name: string } | null;
+  /** Swimming in deep water */
+  swimming?: boolean;
 }
 
 export const FUR_PALETTES: Record<

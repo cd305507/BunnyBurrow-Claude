@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildRiverScene } from './riverScene';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createSignLabelTexture, ProceduralMaterialSet } from './materials';
 import { buildFurniture, setFurnitureLit } from './burrow/furnitureModels';
@@ -522,185 +523,11 @@ export function buildWorldEnvironment(
   group.add(terrainMesh);
 
   // ---------------------------------------------------------------------------
-  // 2. Winding Babbling Brook + Smooth Stepping Stones & Lily Pads
+  // 2. The Bramble River (water, falls, banks, footbridges, docks, tunnel, frogs)
   // ---------------------------------------------------------------------------
-  const streamSteps = 220;
-  const across = 12;
-  const halfWidth = 4.4;
-  const streamPositions: number[] = [];
-  const streamDepths: number[] = [];
-  const streamIndices: number[] = [];
-  for (let i = 0; i <= streamSteps; i++) {
-    const z = -WORLD_MESH_SIZE / 2 + (i / streamSteps) * WORLD_MESH_SIZE;
-    const cx = getStreamCenterX(z);
-    const waterY = getTerrainHeight(cx - 5.5, z) - 0.35;
-    for (let j = 0; j <= across; j++) {
-      const x = cx + (j / across - 0.5) * 2 * halfWidth;
-      streamPositions.push(x, waterY, z);
-      streamDepths.push(waterY - getTerrainHeight(x, z));
-    }
-    if (i < streamSteps) {
-      for (let j = 0; j < across; j++) {
-        const p = i * (across + 1) + j;
-        const q = p + across + 1;
-        streamIndices.push(p, q, p + 1, q, q + 1, p + 1);
-      }
-    }
-  }
-  const waterGeo = trackGeo(new THREE.BufferGeometry());
-  waterGeo.setAttribute('position', new THREE.Float32BufferAttribute(streamPositions, 3));
-  waterGeo.setAttribute('aDepth', new THREE.Float32BufferAttribute(streamDepths, 1));
-  waterGeo.setIndex(streamIndices);
-
-  const crossingZ = 22;
-  const crossingCenter = getStreamCenterX(crossingZ);
-  const stoneSpots: THREE.Vector4[] = [];
-  // Rounded, mossy-topped stepping stones (same footprint and height as before)
-  const stoneProfile: THREE.Vector2[] = [];
-  for (let k = 0; k <= 10; k++) {
-    const t = k / 10;
-    const r = t < 0.7 ? 0.72 - t * 0.08 : 0.664 - Math.pow((t - 0.7) / 0.3, 2) * 0.32;
-    stoneProfile.push(new THREE.Vector2(Math.max(0.02, r), -0.13 + t * 0.26));
-  }
-  stoneProfile.push(new THREE.Vector2(0, 0.13));
-  const stepStoneGeo = trackGeo(new THREE.LatheGeometry(stoneProfile, 28));
-  {
-    const sp = stepStoneGeo.attributes.position as THREE.BufferAttribute;
-    const mossCols = new Float32Array(sp.count * 3);
-    const base = new THREE.Color(1, 1, 1);
-    const moss = new THREE.Color('#9fbf6a');
-    for (let k = 0; k < sp.count; k++) {
-      const yy = sp.getY(k);
-      const m = THREE.MathUtils.smoothstep(yy, 0.04, 0.13) * (0.55 + 0.45 * Math.sin(sp.getX(k) * 7 + sp.getZ(k) * 5));
-      const c = base.clone().lerp(moss, Math.max(0, m));
-      mossCols.set([c.r, c.g, c.b], k * 3);
-    }
-    stepStoneGeo.setAttribute('color', new THREE.BufferAttribute(mossCols, 3));
-  }
-  const stepStoneMat = trackMat(materials.stone.clone());
-  stepStoneMat.vertexColors = true;
-  for (let s = -3; s <= 3; s++) {
-    const sx = crossingCenter + s * 1.15;
-    const sz = crossingZ + Math.sin(s * 1.4) * 0.55;
-    const stoneMesh = new THREE.Mesh(stepStoneGeo, stepStoneMat);
-    stoneMesh.position.set(sx, getTerrainHeight(crossingCenter - 5.5, sz) - 0.32, sz);
-    stoneMesh.rotation.y = s * 0.7;
-    stoneMesh.castShadow = true;
-    stoneMesh.receiveShadow = true;
-    group.add(stoneMesh);
-    stoneSpots.push(new THREE.Vector4(sx, sz, 0.7, 1));
-  }
-  while (stoneSpots.length < 10) stoneSpots.push(new THREE.Vector4(0, 0, 0, 0));
-
-  // Living brook: teal depth colour, scrolling ripples, sky reflection, sun glints & foam
-  const brookMat = trackMat(
-    new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      uniforms: {
-        uTime,
-        uSun: { value: new THREE.Vector3(35, 52, 28).normalize() },
-        uSky: { value: new THREE.Color('#a9d4e6') },
-        uShallow: { value: new THREE.Color('#30a9a4') },
-        uDeep: { value: new THREE.Color('#14708a') },
-        uFoam: { value: new THREE.Color('#ffffff') },
-        uSunCol: { value: new THREE.Color('#fff3d8') },
-        uFog: { value: new THREE.Color('#d6e6ea') },
-        uFogD: { value: 0.0026 },
-        uStones: { value: stoneSpots },
-      },
-      vertexShader: `
-        attribute float aDepth;
-        uniform float uTime;
-        varying float vDepth;
-        varying vec3 vW;
-        void main() {
-          vDepth = aDepth;
-          vec4 w = modelMatrix * vec4(position, 1.0);
-          w.y += sin(w.z * 0.9 - uTime * 2.4) * 0.02;
-          vW = w.xyz;
-          gl_Position = projectionMatrix * viewMatrix * w;
-        }
-      `,
-      fragmentShader: `
-        uniform float uTime, uFogD;
-        uniform vec3 uSun, uSky, uShallow, uDeep, uFoam, uSunCol, uFog;
-        uniform vec4 uStones[10];
-        varying float vDepth;
-        varying vec3 vW;
-        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float vnoise(vec2 p) {
-          vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-        }
-        float wave(vec2 p) {
-          float t = uTime;
-          return vnoise(p * 0.9 + vec2(0.2, t * 0.55)) * 0.6 + vnoise(p * 2.3 + vec2(t * 0.25, t * 1.1)) * 0.3 + vnoise(p * 5.1 + vec2(0.0, t * 1.8)) * 0.1;
-        }
-        void main() {
-          vec2 p = vW.xz;
-          float e = 0.06;
-          float h0 = wave(p), hx = wave(p + vec2(e, 0.0)), hz = wave(p + vec2(0.0, e));
-          vec3 N = normalize(vec3((h0 - hx) / e * 0.4, 1.0, (h0 - hz) / e * 0.4));
-          vec3 V = normalize(cameraPosition - vW);
-          float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-          float dF = smoothstep(0.0, 0.9, vDepth);
-          vec3 col = mix(uShallow, uDeep, dF);
-          col = mix(col, uSky, fres * 0.5 + 0.03);
-          vec3 R = reflect(-V, N);
-          float sp = pow(max(dot(R, uSun), 0.0), 260.0);
-          float tw = smoothstep(0.62, 0.92, vnoise(p * 7.0 + vec2(uTime * 2.3, uTime * 3.1)));
-          col += uSunCol * sp * (2.5 + tw * 14.0);
-          float edge = 1.0 - smoothstep(0.0, 0.2, vDepth + (vnoise(p * 3.0 + vec2(0.0, uTime)) - 0.5) * 0.18);
-          float st = 0.0;
-          for (int i = 0; i < 10; i++) {
-            if (uStones[i].w < 0.5) continue;
-            vec2 d = p - uStones[i].xy;
-            float r = length(d) - uStones[i].z;
-            st = max(st, 1.0 - smoothstep(0.0, 0.6, r + (vnoise(p * 6.0 + vec2(0.0, uTime * 2.5)) - 0.5) * 0.35));
-          }
-          float foam = clamp(max(edge, st), 0.0, 1.0);
-          foam *= smoothstep(0.25, 0.6, vnoise(p * 5.5 + vec2(uTime * 0.4, uTime * 1.6)) + foam * 0.45);
-          col = mix(col, uFoam * 1.15, foam);
-          float a = mix(0.5, 0.88, dF);
-          a = max(a, foam);
-          if (vDepth < -0.02) a = 0.0;
-          float dist = length(cameraPosition - vW);
-          col = mix(col, uFog, 1.0 - exp(-uFogD * uFogD * dist * dist));
-          gl_FragColor = vec4(col, a);
-        }
-      `,
-    }),
-  );
-  const waterMesh = new THREE.Mesh(waterGeo, brookMat);
-  waterMesh.renderOrder = 2;
-  group.add(waterMesh);
-
-  const lilyGeo = trackGeo(
-    new THREE.CylinderGeometry(0.46, 0.46, 0.04, 18, 1, false, 0.2, Math.PI * 1.85),
-  );
-  const lilyMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x3ea859, roughness: 0.72 }));
-  const lotusGeo = trackGeo(new THREE.SphereGeometry(0.14, 12, 10));
-  lotusGeo.scale(1.15, 0.75, 1.15);
-  const lotusMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffa8c8, roughness: 0.45 }));
-  const lilyPads: Array<{ mesh: THREE.Group; baseY: number; phase: number }> = [];
-  [-70, -56, -30, -18, 10, 36, 54, 72].forEach((lz, i) => {
-    const lx = getStreamCenterX(lz) + (i % 2 === 0 ? -1.4 : 1.5);
-    const ly = getTerrainHeight(getStreamCenterX(lz) - 5.5, lz) - 0.31;
-    const lg = new THREE.Group();
-    const pad = new THREE.Mesh(lilyGeo, lilyMat);
-    lg.add(pad);
-    if (i % 2 === 0) {
-      const lotus = new THREE.Mesh(lotusGeo, lotusMat);
-      lotus.position.set(0.06, 0.1, 0);
-      lg.add(lotus);
-    }
-    lg.position.set(lx, ly, lz);
-    lg.rotation.y = i * 1.1;
-    group.add(lg);
-    lilyPads.push({ mesh: lg, baseY: ly, phase: i * 0.9 });
-  });
+  const riverScene = buildRiverScene({ group, uTime, materials, trackGeo, trackMat, ground: getTerrainHeight });
+  let riverPlayerX = 0;
+  let riverPlayerZ = 0;
 
   // ---------------------------------------------------------------------------
   // 3. Arched Wooden Footbridges (Main Village-Meadows + North Blossom Orchard)
@@ -719,17 +546,17 @@ export function buildWorldEnvironment(
     for (let i = -8; i <= 8; i++) {
       const t = i / 8;
       const x = t * 5.4;
-      const archY = Math.cos(t * Math.PI * 0.5) * 0.68;
+      const archY = Math.cos(t * Math.PI * 0.5) * 1.38;
       const plank = new THREE.Mesh(plankGeo, materials.woodPlank);
       plank.position.set(x, archY, 0);
-      plank.rotation.z = -Math.sin(t * Math.PI * 0.5) * 0.16;
+      plank.rotation.z = -Math.sin(t * Math.PI * 0.5) * 0.36;
       plank.castShadow = true;
       plank.receiveShadow = true;
       bg.add(plank);
     }
     [-4.6, 0, 4.6].forEach((px) => {
       const t = px / 5.4;
-      const archY = Math.cos(t * Math.PI * 0.5) * 0.68;
+      const archY = Math.cos(t * Math.PI * 0.5) * 1.38;
       [-1.72, 1.72].forEach((pz) => {
         const post = new THREE.Mesh(postGeo, materials.woodTimber);
         post.position.set(px, archY + 0.54, pz);
@@ -740,12 +567,12 @@ export function buildWorldEnvironment(
 
     [-1.72, 1.72].forEach((rz) => {
       const leftRail = new THREE.Mesh(segRailGeo, materials.woodTimber);
-      leftRail.position.set(-2.3, 1.32, rz);
-      leftRail.rotation.z = 0.12;
+      leftRail.position.set(-2.3, 1.85, rz);
+      leftRail.rotation.z = 0.25;
       leftRail.castShadow = true;
       const rightRail = new THREE.Mesh(segRailGeo, materials.woodTimber);
-      rightRail.position.set(2.3, 1.32, rz);
-      rightRail.rotation.z = -0.12;
+      rightRail.position.set(2.3, 1.85, rz);
+      rightRail.rotation.z = -0.25;
       rightRail.castShadow = true;
       bg.add(leftRail, rightRail);
     });
@@ -4231,24 +4058,8 @@ export function buildWorldEnvironment(
   const basketWoodMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xb87b44, roughness: 0.85 }));
   const appleGeo = trackGeo(new THREE.SphereGeometry(0.16, 8, 8));
   const basketGeo = trackGeo(new THREE.CylinderGeometry(0.55, 0.42, 0.56, 10));
-  const orchardBaskets: Array<[number, number]> = [
-    [48, -36], [62, -48], [72, -52], [86, -42], [96, -68], [68, -76], [52, -72], [88, -82],
-  ];
-  for (const [ox, oz] of orchardBaskets) {
-    const bg = new THREE.Group();
-    const bMesh = new THREE.Mesh(basketGeo, basketWoodMat);
-    bMesh.position.y = 0.28;
-    bMesh.castShadow = true;
-    bg.add(bMesh);
-    for (let k = 0; k < 5; k++) {
-      const ang = (k / 5) * Math.PI * 2;
-      const app = new THREE.Mesh(appleGeo, appleRedMat);
-      app.position.set(Math.cos(ang) * 0.22, 0.58 + (k % 2) * 0.08, Math.sin(ang) * 0.22);
-      bg.add(app);
-    }
-    bg.position.set(ox, getTerrainHeight(ox, oz), oz);
-    group.add(bg);
-  }
+  // (apple baskets are collectable now: see orchard.ts)
+  void appleRedMat; void basketWoodMat; void appleGeo; void basketGeo;
 
   // 4. STARLIGHT RIDGE: Sculpted Glowing Amethyst Crystal Clusters on Alpine Stone Pedestals
   const ridgeClusterSpots: Array<[number, number, number]> = [
@@ -5395,6 +5206,8 @@ export function buildWorldEnvironment(
   };
 
   const updateShaderUniforms = (camPos: THREE.Vector3, playerPos: THREE.Vector3, time: number) => {
+    riverPlayerX = playerPos.x;
+    riverPlayerZ = playerPos.z;
     updateLandmarks(camPos, time);
     uCamPos.value.copy(camPos);
     uPlayerPos.value.copy(playerPos);
@@ -5624,9 +5437,7 @@ export function buildWorldEnvironment(
       puff.mesh.scale.setScalar(scale * (1 - cycle * 0.25));
     }
 
-    for (const lp of lilyPads) {
-      lp.mesh.position.y = lp.baseY + Math.sin(time * 2.1 + lp.phase) * 0.03;
-    }
+    riverScene.update(time, dt, riverPlayerX, riverPlayerZ);
 
     for (const bm of bouncyMushrooms) {
       if (bm.bouncePhase > 0) {

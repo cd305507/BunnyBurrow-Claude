@@ -326,6 +326,15 @@ export function TopHud({
             </span>
           </div>
 
+          {(hud.apples ?? 0) > 0 && (
+            <div className="flex items-center gap-0.5" title="Apples">
+              <span className="text-[10px] leading-none sm:text-xs" aria-hidden="true">🍎</span>
+              <span className="font-mono text-[10px] font-extrabold text-[#c62f3b] tabular-nums sm:text-xs">
+                {hud.apples}
+              </span>
+            </div>
+          )}
+
           <div className="flex items-center gap-0.5" title="Forest Mushrooms">
             <MushroomIcon className="h-3 w-3 sm:h-4 sm:w-4" />
             <span className="font-mono text-[10px] font-extrabold text-[#b85d09] tabular-nums sm:text-xs">

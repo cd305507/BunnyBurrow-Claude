@@ -37,8 +37,8 @@ import {
   WORLD_LAYOUT,
   formatQuestCost,
   getRegionAt,
-  getStreamCenterX,
 } from '../game/worldData';
+import { POND_CHANNEL, RIVER, RIVER_BRIDGES, RIVER_DOCKS } from '../game/river';
 
 interface WorldMapModalProps {
   hud: HudSnapshot;
@@ -177,9 +177,10 @@ export function WorldMapModal({ hud, onSelectGoal, onClose }: WorldMapModalProps
   };
 
   const streamPts: string[] = [];
-  for (let z = -135; z <= 135; z += 7) {
-    streamPts.push(`${toX(getStreamCenterX(z)).toFixed(1)},${toY(z).toFixed(1)}`);
+  for (let i = 0; i < RIVER.length; i += 3) {
+    streamPts.push(`${toX(RIVER[i].x).toFixed(1)},${toY(RIVER[i].z).toFixed(1)}`);
   }
+  const channelPts = POND_CHANNEL.map((p) => `${toX(p.x).toFixed(1)},${toY(p.z).toFixed(1)}`).join(' ');
 
   const trailPts = hud.trailPoints
     .map((p) => `${toX(p.x).toFixed(1)},${toY(p.z).toFixed(1)}`)
@@ -331,7 +332,18 @@ export function WorldMapModal({ hud, onSelectGoal, onClose }: WorldMapModalProps
                 <line x1={toX(-8)} y1={toY(6)} x2={toX(-54)} y2={toY(62)} stroke="#d5b37c" strokeWidth={5} strokeLinecap="round" />
 
                 {/* Brook & Timber Bridges */}
-                <polyline points={streamPts.join(' ')} fill="none" stroke="#57bce0" strokeWidth={9} strokeLinecap="round" />
+                <polyline points={streamPts.join(' ')} fill="none" stroke="#57bce0" strokeWidth={Math.max(6, toX(12) - toX(0))} strokeLinecap="round" strokeLinejoin="round" />
+                <polyline points={channelPts} fill="none" stroke="#57bce0" strokeWidth={Math.max(4, toX(6.5) - toX(0))} strokeLinecap="round" />
+                {RIVER_BRIDGES.map((b) => (
+                  <circle key={b.id} cx={toX(b.x)} cy={toY(b.z)} r={4} fill="#9d6d43" stroke="#fff" strokeWidth={1} />
+                ))}
+                {RIVER_DOCKS.map((d) => (
+                  <g key={d.id}>
+                    <title>{d.name}{d.home ? ' (home dock)' : ''}</title>
+                    <circle cx={toX(d.x)} cy={toY(d.z)} r={7} fill="#2d8fd0" stroke="#fff" strokeWidth={1.6} />
+                    <path d={`M${toX(d.x) - 4},${toY(d.z) + 1} h8 l-1.6,2.6 h-4.8 z M${toX(d.x) - 0.4},${toY(d.z) + 1} v-6 l3.6,4.6 h-3.6`} fill="#fff" />
+                  </g>
+                ))}
                 <rect x={toX(BRIDGE_X) - 8} y={toY(BRIDGE_Z) - 4} width={16} height={8} rx={2} fill="#9d6d43" />
                 <rect x={toX(NORTH_BRIDGE_X) - 8} y={toY(NORTH_BRIDGE_Z) - 4} width={16} height={8} rx={2} fill="#9d6d43" />
 

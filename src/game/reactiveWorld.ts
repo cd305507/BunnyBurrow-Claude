@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { riverAt } from './river';
 import {
   BREAKABLE_CRATES,
   BreakablePropDef,
@@ -228,7 +229,8 @@ export function createReactiveWorldSystem(): ReactiveWorldSystem {
     const px = Math.sin(i * 31.7 + 1.2) * 92;
     const pz = Math.cos(i * 57.3 + 0.4) * 92;
     const nearPath = getPathFactor(px, pz) > 0.14;
-    const nearBrook = Math.abs(px - getStreamCenterX(pz)) < 6.4 && getStreamDepth(px, pz) < 0.08;
+    const riverHit = riverAt(px, pz);
+    const nearBrook = !!riverHit && riverHit.dist < riverHit.sample.hw + 5 && getStreamDepth(px, pz) < 0.08;
     const dPond = Math.hypot(px - POND_CENTER.x, pz - POND_CENTER.z);
     const nearPond = dPond > POND_RADIUS - 0.5 && dPond < POND_RADIUS + 2.8;
     if (!nearPath && !nearBrook && !nearPond) continue;

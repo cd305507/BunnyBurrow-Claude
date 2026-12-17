@@ -8,6 +8,8 @@ import {
   RegionId,
   TrialCourseDef,
 } from './types';
+import { APPLE_TREES } from './orchard';
+import { DROP_INDEX, RIVER, crossingDeckY, initRiver, riverAt, riverInfluence, shapeRiverTerrain } from './river';
 
 export const WORLD_PLAYABLE_RADIUS = 138;
 export const WORLD_MESH_SIZE = 340;
@@ -298,12 +300,9 @@ export const BREAKABLE_CRATES: BreakablePropDef[] = [
   { id: 'barrel_r7', kind: 'barrel', x: 8.0, z: 108.0, rotY: 0.15, carrots: 4 },
 ];
 
+/** How much river is here: 0 on dry ground, rising across the banks and water (keeps props out). */
 export function getStreamDepth(x: number, z: number): number {
-  const cx = getStreamCenterX(z);
-  const dist = Math.abs(x - cx);
-  if (dist > 4.6) return 0;
-  const norm = 1 - dist / 4.6;
-  return norm * norm * 1.15;
+  return riverInfluence(x, z);
 }
 
 export function getPondOffset(x: number, z: number): number {
@@ -356,8 +355,35 @@ function getBaseTerrainHeight(x: number, z: number): number {
   const rimDist = Math.max(0, distOrigin - rimStart);
   const rimHeight = Math.pow(rimDist * 0.14, 1.55) * 1.8;
 
+  // Bramble Falls bluff (NW): the western backwater climbs up here and pours off the lip
+  const fallsDist = Math.hypot(x - -108, z - -63);
+  const fallsHill = Math.max(0, 1 - fallsDist / 30);
+  const fallsBump = fallsHill * fallsHill * (3 - 2 * fallsHill) * 7.0;
+  // Bramble highlands around the plunge pool and the western woods
+  const highDist = Math.hypot(x - -86, z - -78);
+  const highHill = Math.max(0, 1 - highDist / 28);
+  const highBump = highHill * highHill * (3 - 2 * highHill) * 3.0;
+  // gentle rise north of the village where the river bends round
+  const northDist = Math.hypot(x - 14, z - -66);
+  const northHill = Math.max(0, 1 - northDist / 17);
+  const northBump = northHill * northHill * (3 - 2 * northHill) * 2.2;
+  // low meadow knoll by Rapids Run
+  const knollDist = Math.hypot(x - 38, z - 94);
+  const knollHill = Math.max(0, 1 - knollDist / 16);
+  const knollBump = knollHill * knollHill * (3 - 2 * knollHill) * 1.4;
+
+  // Glowcap Hill: the river runs through a mushroom-lit tunnel under it (south)
+  const tunnelDist = Math.hypot((x - -44) * 0.8, z - 118);
+  const tunnelHill = Math.max(0, 1 - tunnelDist / 17);
+  const tunnelBump = tunnelHill * tunnelHill * (3 - 2 * tunnelHill) * 7.5;
+
   return (
     rolling * villageFlatten +
+    fallsBump +
+    highBump +
+    northBump +
+    knollBump +
+    tunnelBump +
     hillBump +
     woodsBump +
     ridgeBump +
@@ -370,6 +396,13 @@ function getBaseTerrainHeight(x: number, z: number): number {
 export function getPondWaterY(): number {
   return getBaseTerrainHeight(POND_CENTER.x, POND_CENTER.z) + POND_WATER_DROP;
 }
+
+initRiver(getBaseTerrainHeight, WORLD_MESH_SIZE, {
+  x: POND_CENTER.x,
+  z: POND_CENTER.z,
+  r: POND_RADIUS,
+  y: getBaseTerrainHeight(POND_CENTER.x, POND_CENTER.z) + POND_WATER_DROP,
+});
 
 // Smooth level grassy plateaus under hillside houses, windmill, barn, burrow garden, and hollow log glade
 const BUILDING_TERRACES: Array<{ x: number; z: number; innerR: number; outerR: number }> = [
@@ -413,10 +446,7 @@ export function getTerrainHeight(x: number, z: number): number {
     h = h * (1 - blend) + pondBase * blend + getPondOffset(x, z);
   }
 
-  const stream = getStreamDepth(x, z);
-  h -= stream;
-
-  return h;
+  return shapeRiverTerrain(x, z, h);
 }
 
 export function getRockPillarTopY(): number {
@@ -430,17 +460,23 @@ export function getWalkableHeight(x: number, z: number, actorY?: number): number
   // Main Village-Meadows Footbridge
   if (Math.abs(z - BRIDGE_Z) < 2.2 && Math.abs(x - BRIDGE_X) < 5.6) {
     const t = Math.abs(x - BRIDGE_X) / 5.6;
-    const arch = Math.cos(t * Math.PI * 0.5) * 0.65;
+    const arch = Math.cos(t * Math.PI * 0.5) * 1.35;
     const bridgeDeckY = getTerrainHeight(BRIDGE_X - 5.6, BRIDGE_Z) + 0.15 + arch;
-    h = Math.max(h, bridgeDeckY);
+    // swimmers and boats pass underneath
+    if (actorY === undefined || actorY >= bridgeDeckY - 1.4) h = Math.max(h, bridgeDeckY);
   }
   // North Blossom Orchard Footbridge
   if (Math.abs(z - NORTH_BRIDGE_Z) < 2.2 && Math.abs(x - NORTH_BRIDGE_X) < 5.6) {
     const t = Math.abs(x - NORTH_BRIDGE_X) / 5.6;
-    const arch = Math.cos(t * Math.PI * 0.5) * 0.65;
+    const arch = Math.cos(t * Math.PI * 0.5) * 1.35;
     const bridgeDeckY = getTerrainHeight(NORTH_BRIDGE_X - 5.6, NORTH_BRIDGE_Z) + 0.15 + arch;
-    h = Math.max(h, bridgeDeckY);
+    // swimmers and boats pass underneath
+    if (actorY === undefined || actorY >= bridgeDeckY - 1.4) h = Math.max(h, bridgeDeckY);
   }
+
+  // Bramble River footbridges & boat docks
+  const deck = crossingDeckY(x, z, getTerrainHeight);
+  if (deck !== null && (actorY === undefined || actorY >= deck - 1.4)) h = Math.max(h, deck);
 
   // Pond Stepping Stones
   const waterY = getPondWaterY();
@@ -1755,6 +1791,38 @@ export interface WorldLayout {
   colliders: StaticCollider[];
 }
 
+// ---------- Bramble River housekeeping ----------
+// Anything hand-placed that the wider river now covers steps onto the nearest bank.
+function keepOnBank(p: { x: number; z: number }, margin = 1.6): void {
+  const hit = riverAt(p.x, p.z);
+  if (!hit || hit.dist >= hit.sample.hw + 0.8) return;
+  const r = hit.sample;
+  const side = hit.offset >= 0 ? 1 : -1;
+  const d = (r.hw + margin) * side;
+  p.x = r.x - r.tz * d;
+  p.z = r.z + r.tx * d;
+}
+BREAKABLE_CRATES.forEach((c) => keepOnBank(c));
+BABY_BUNNIES.forEach((b) => keepOnBank(b as unknown as { x: number; z: number }));
+BABY_HIDING_BUSHES.forEach((b) => keepOnBank(b, 2.2));
+NPCS.forEach((n) => n.waypoints.forEach((w) => keepOnBank(w, 2.0)));
+TRIAL_COURSES.forEach((t) => t.rings.forEach((r) => keepOnBank(r, 2.0)));
+
+// Brook Falls is now a side cascade tumbling off the east bank just below the little river drop.
+{
+  const f = WATERFALLS[0];
+  const r = RIVER[Math.min(RIVER.length - 1, DROP_INDEX + 7)];
+  const side = -1;
+  const d = (r.hw + 3.2) * side;
+  f.x = r.x - r.tz * d;
+  f.z = r.z + r.tx * d;
+  f.rotation = Math.atan2(r.x - f.x, r.z - f.z);
+  f.alcoveX = f.x - Math.sin(f.rotation) * 0.4;
+  f.alcoveZ = f.z - Math.cos(f.rotation) * 0.4;
+  f.poolX = f.x + Math.sin(f.rotation) * 3.1;
+  f.poolZ = f.z + Math.cos(f.rotation) * 3.1;
+}
+
 export const WORLD_LAYOUT: WorldLayout = (() => {
   const rand = mulberry32(202608);
   const collectibles: CollectibleDef[] = [];
@@ -2250,5 +2318,15 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
     colliders.push({ x, z, radius: 0.2 * scale });
   }
 
-  return { collectibles, trees, rocks, shrubs, mushrooms, colliders };
+  // Keep scenery out of the Bramble River (buildings were already placed clear of it).
+  const dry = (p: { x: number; z: number }) =>
+    getStreamDepth(p.x, p.z) < 0.35 && !APPLE_TREES.some((t) => Math.hypot(t.x - p.x, t.z - p.z) < 3.6);
+  return {
+    collectibles,
+    trees: trees.filter(dry),
+    rocks: rocks.filter(dry),
+    shrubs: shrubs.filter(dry),
+    mushrooms: mushrooms.filter(dry),
+    colliders: [...colliders.filter(dry), ...APPLE_TREES.map((t) => ({ x: t.x, z: t.z, radius: 0.45 }))],
+  };
 })();

@@ -10,8 +10,8 @@ import {
   POND_RADIUS,
   TRIAL_COURSES,
   WORLD_LAYOUT,
-  getStreamCenterX,
 } from '../game/worldData';
+import { POND_CHANNEL, RIVER, RIVER_BRIDGES, RIVER_DOCKS } from '../game/river';
 import { FUR_PALETTES, HudSnapshot } from '../game/types';
 
 interface MiniMapProps {
@@ -28,9 +28,10 @@ export function MiniMap({ hud, onOpenFullMap }: MiniMapProps) {
   const toMapY = (wz: number) => half + (wz / worldSpan) * size;
 
   const streamPoints: string[] = [];
-  for (let z = -135; z <= 135; z += 12) {
-    streamPoints.push(`${toMapX(getStreamCenterX(z)).toFixed(1)},${toMapY(z).toFixed(1)}`);
+  for (let i = 0; i < RIVER.length; i += 6) {
+    streamPoints.push(`${toMapX(RIVER[i].x).toFixed(1)},${toMapY(RIVER[i].z).toFixed(1)}`);
   }
+  const channelPoints = POND_CHANNEL.map((p) => `${toMapX(p.x).toFixed(1)},${toMapY(p.z).toFixed(1)}`).join(' ');
 
   const trailStr = hud.trailPoints
     .map((p) => `${toMapX(p.x).toFixed(1)},${toMapY(p.z).toFixed(1)}`)
@@ -98,10 +99,20 @@ export function MiniMap({ hud, onOpenFullMap }: MiniMapProps) {
               points={streamPoints.join(' ')}
               fill="none"
               stroke="#5bc4e6"
-              strokeWidth={3.5}
+              strokeWidth={(11 / worldSpan) * size}
               strokeLinecap="round"
               strokeLinejoin="round"
             />
+            <polyline points={channelPoints} fill="none" stroke="#5bc4e6" strokeWidth={(6 / worldSpan) * size} strokeLinecap="round" />
+            {RIVER_BRIDGES.map((b) => (
+              <circle key={b.id} cx={toMapX(b.x)} cy={toMapY(b.z)} r={1.6} fill="#9d6d43" />
+            ))}
+            {RIVER_DOCKS.map((d) => (
+              <g key={d.id}>
+                <circle cx={toMapX(d.x)} cy={toMapY(d.z)} r={2.6} fill="#2d8fd0" stroke="#fff" strokeWidth={0.8} />
+                <path d={`M${toMapX(d.x) - 1.5},${toMapY(d.z) + 0.4} h3 l-0.6,0.9 h-1.8 z`} fill="#fff" />
+              </g>
+            ))}
             <rect x={toMapX(BRIDGE_X) - 3.5} y={toMapY(BRIDGE_Z) - 2} width={7} height={4} rx={1} fill="#9d6d43" />
             <rect x={toMapX(NORTH_BRIDGE_X) - 3.5} y={toMapY(NORTH_BRIDGE_Z) - 2} width={7} height={4} rx={1} fill="#9d6d43" />
 

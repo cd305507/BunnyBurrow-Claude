@@ -1,6 +1,8 @@
 import { defaultBurrow, normalizeBurrow } from './burrow/burrowData';
 import { defaultFishing, normalizeFishing } from './fishing/fishingData';
 import {
+  BoatKindId,
+  BoatingSave,
   CountrysideOrder,
   GARDEN_MAX_PATCHES,
   GardenPatchState,
@@ -200,6 +202,9 @@ export function createDefaultSave(
     garden: createDefaultGarden(),
     burrow: defaultBurrow(),
     fishing: defaultFishing(),
+    boating: defaultBoating(),
+    apples: 0,
+    appleHarvests: {},
     exploredCells: ['0,1', '0,2'],
     trailPoints: [{ x: 0, z: 11.4 }],
     activeOrder: createOrderForIndex(0),
@@ -331,6 +336,12 @@ export function normalizeSaveData(raw: Partial<SaveData> | null | undefined): Sa
     garden: normalizeGardenState(raw.garden),
     burrow: normalizeBurrow(raw.burrow),
     fishing: normalizeFishing(raw.fishing),
+    boating: normalizeBoating(raw.boating),
+    apples: typeof raw.apples === 'number' && raw.apples >= 0 ? Math.round(raw.apples) : 0,
+    appleHarvests:
+      raw.appleHarvests && typeof raw.appleHarvests === 'object'
+        ? Object.fromEntries(Object.entries(raw.appleHarvests).filter(([, v]) => typeof v === 'number'))
+        : {},
     exploredCells: Array.isArray(raw.exploredCells)
       ? raw.exploredCells
       : defaults.exploredCells,
@@ -340,6 +351,22 @@ export function normalizeSaveData(raw: Partial<SaveData> | null | undefined): Sa
     activeOrder: raw.activeOrder ?? createOrderForIndex(raw.ordersCompleted ?? 0),
     bestTrialTimes: raw.bestTrialTimes && typeof raw.bestTrialTimes === 'object' ? raw.bestTrialTimes : {},
     trackedGoalId: raw.trackedGoalId ?? null,
+  };
+}
+
+const BOAT_KINDS: BoatKindId[] = ['leaf', 'walnut', 'lily', 'canoe', 'speedboat'];
+export function defaultBoating(): BoatingSave {
+  return { unlocked: ['leaf', 'walnut', 'lily', 'canoe'], favorite: null, rides: 0, bigAirs: 0 };
+}
+export function normalizeBoating(raw: Partial<BoatingSave> | undefined): BoatingSave {
+  const d = defaultBoating();
+  if (!raw || typeof raw !== 'object') return d;
+  const unlocked = Array.isArray(raw.unlocked) ? raw.unlocked.filter((k): k is BoatKindId => BOAT_KINDS.includes(k as BoatKindId)) : [];
+  return {
+    unlocked: Array.from(new Set([...d.unlocked, ...unlocked])),
+    favorite: BOAT_KINDS.includes(raw.favorite as BoatKindId) ? (raw.favorite as BoatKindId) : null,
+    rides: typeof raw.rides === 'number' && raw.rides >= 0 ? Math.round(raw.rides) : 0,
+    bigAirs: typeof raw.bigAirs === 'number' && raw.bigAirs >= 0 ? Math.round(raw.bigAirs) : 0,
   };
 }
 

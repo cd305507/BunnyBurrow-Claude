@@ -246,13 +246,13 @@ export function TouchControls({
                 e.stopPropagation();
                 onJump();
               }}
-              aria-label="Hop or jump"
-              className="flex h-[68px] w-[68px] items-center justify-center rounded-full border-[3px] border-white bg-[#34c268] text-white shadow-xl active:scale-95"
+              aria-label={hud.boating ? 'Boost' : 'Hop or jump'}
+              className={`flex h-[68px] w-[68px] items-center justify-center rounded-full border-[3px] border-white text-white shadow-xl active:scale-95 ${hud.boating ? 'bg-[#f2792b]' : 'bg-[#34c268]'}`}
             >
               <ArrowUp className="h-8 w-8 stroke-[2.75]" />
             </button>
             <span className="rounded-full bg-white/85 px-2.5 py-0.5 text-[11px] font-extrabold text-[#1d3526] shadow-sm">
-              Hop
+              {hud.boating ? 'Boost' : 'Hop'}
             </span>
           </div>
         </div>
