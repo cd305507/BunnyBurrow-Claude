@@ -232,7 +232,7 @@ export function mountBunnyburrowEngine(
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.04;
+  renderer.toneMappingExposure = 0.98;
   renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isLowPower ? 1.5 : 2));
   renderer.setSize(
     container.clientWidth || window.innerWidth,
@@ -285,6 +285,11 @@ export function mountBunnyburrowEngine(
   sunLight.shadow.normalBias = 0.03;
   scene.add(sunLight);
   scene.add(sunLight.target);
+  // indoors the outdoor sun & sky would wash the rooms out, so they dim while you're inside
+  const applyInteriorLighting = () => {
+    sunLight.intensity = currentInterior ? 0.8 : 2.35;
+    hemiLight.intensity = currentInterior ? 0.5 : 0.95;
+  };
 
   const rimLight = new THREE.DirectionalLight(0xbbe3ff, 0.22);
   rimLight.position.set(-40, 24, -36);
@@ -306,7 +311,7 @@ export function mountBunnyburrowEngine(
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(initW, initH);
     composer.addPass(new RenderPass(scene, camera));
-    bloomPass = new UnrealBloomPass(new THREE.Vector2(initW, initH), 0.2, 0.5, 1.05);
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(initW, initH), 0.12, 0.45, 1.2);
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
   }
@@ -548,6 +553,7 @@ export function mountBunnyburrowEngine(
     scene.background = indoorBgColor;
     scene.fog = indoorFog;
   }
+  applyInteriorLighting();
 
   const playerPos = new THREE.Vector3(
     saveState.playerPos.x,
@@ -1251,6 +1257,7 @@ export function mountBunnyburrowEngine(
     manualLookCooldown = 0.5;
     scene.background = indoorBgColor;
     scene.fog = indoorFog;
+    applyInteriorLighting();
     playerPos.set(door.spawnX, 0, door.spawnZ);
     playerYaw = Math.PI;
     targetCameraYaw = 0;
@@ -1276,6 +1283,7 @@ export function mountBunnyburrowEngine(
     manualLookCooldown = 0.5;
     scene.background = skyColor;
     scene.fog = outdoorFog;
+    applyInteriorLighting();
     const outX = door.outsideX + Math.sin(door.outsideYaw) * 2.55;
     const outZ = door.outsideZ + Math.cos(door.outsideYaw) * 2.55;
     playerPos.set(outX, getWalkableHeight(outX, outZ), outZ);
@@ -3577,8 +3585,8 @@ export function mountBunnyburrowEngine(
           getRegionAt(playerPos.x, playerPos.z).id === 'village';
         const buffMult = (speedBuffTimer > 0 ? 1.24 : 1.0) * (inVillagePromenade ? 1.12 : 1.0);
         // Desktop walks a little brisker (still clearly slower than a sprint)
-        const walkSpeed = isLowPower ? 7.6 : 9.4;
-        const maxSpeed = (isTurboZoomie ? 22.8 : isSprinting ? 12.2 : walkSpeed) * buffMult;
+        const walkSpeed = isLowPower ? 9.6 : 11.6;
+        const maxSpeed = (isTurboZoomie ? 28 : isSprinting ? 15.4 : walkSpeed) * buffMult;
         const speedScale =
           Math.abs(virtualMoveX) > 0.05 || Math.abs(virtualMoveY) > 0.05
             ? Math.max(0.38, analogMag)
@@ -4166,6 +4174,7 @@ export function mountBunnyburrowEngine(
 
     scene.background = currentInterior ? indoorBgColor : skyColor;
     scene.fog = currentInterior ? indoorFog : outdoorFog;
+    applyInteriorLighting();
 
     playerPos.set(
       saveState.playerPos.x,

@@ -208,7 +208,7 @@ export function buildHouseInteriors(materials: ProceduralMaterialSet): InteriorW
 
     const mainLight = new THREE.PointLight(
       door.theme === 'observatory' ? 0xd9e2ff : 0xffe6ba,
-      38,
+      26,
       32,
       1.3,
     );
