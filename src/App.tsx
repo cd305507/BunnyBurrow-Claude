@@ -1,9 +1,11 @@
+import type { BurrowSave } from './game/burrow/burrowData';
 import type { User } from './game/account';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
 import { BackpackModal } from './components/BackpackModal';
 import { BottomBar } from './components/BottomBar';
 import { BunnyBrigadeModal } from './components/BunnyBrigadeModal';
+import { BurrowModal } from './components/burrow/BurrowModal';
 import { CostumeUnlockToast } from './components/CostumeUnlockToast';
 import { CustomizeModal } from './components/CustomizeModal';
 import { GardenModal } from './components/GardenModal';
@@ -598,6 +600,13 @@ export default function App() {
     engineRef.current?.triggerInteract();
   }, []);
 
+  const returnToBurrowRef = useRef(false);
+  const getSaveForBurrow = useCallback(() => engineRef.current!.getSaveData(), []);
+  const commitBurrow = useCallback(
+    (next: BurrowSave, cost?: { carrots?: number; golden?: number; xp?: number }) => engineRef.current?.commitBurrow(next, cost) ?? false,
+    [],
+  );
+
   const handleFinishBrigadeRun = useCallback(
     (scoreEarned: number, xpEarned: number, bonusCarrots: number) => {
       engineRef.current?.recordBrigadeResult(scoreEarned, xpEarned, bonusCarrots);
@@ -796,6 +805,23 @@ export default function App() {
           rescuedCount={hud.rescuedBabies.length}
           unlockedCostumes={hud.unlockedCostumes}
           onChange={handleChangeAppearance}
+          onClose={() => {
+            // the burrow's wardrobe mirror sends you back home afterwards
+            setActiveModal(returnToBurrowRef.current ? 'burrow' : 'none');
+            returnToBurrowRef.current = false;
+          }}
+        />
+      )}
+
+      {activeModal === 'burrow' && (
+        <BurrowModal
+          getSave={getSaveForBurrow}
+          commitBurrow={commitBurrow}
+          appearance={appearance}
+          onCustomize={() => {
+            returnToBurrowRef.current = true;
+            setActiveModal('customize');
+          }}
           onClose={() => setActiveModal('none')}
         />
       )}

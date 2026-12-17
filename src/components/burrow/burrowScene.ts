@@ -497,8 +497,16 @@ export function createBurrowScene(container: HTMLElement, opts: { lowPower: bool
     for (const side of [-1, 1]) add(new THREE.BoxGeometry(0.04, 0.12, d), woodDark, side < 0 ? 0.02 : w - 0.02, 0.06, d / 2, group, false);
 
     // --- root beams ---
+    // posts only where they won't cover the door, windows or a back-wall exit
+    const winXs = special ? [] : id === 'entry' ? [0.95] : w >= 8 ? [w * 0.34, w * 0.66] : [w * 0.5];
+    const keepClear = [...winXs.map((x) => [x, 0.75]), ...exitsOf(id).filter((e) => e.side === 'n').map((e) => [e.cx + 0.5, 0.8])];
+    if (id === 'entry') keepClear.push([3, 1.2]);
+    if (special === 'grotto') keepClear.push([w / 2, 1.2]);
     const beamXs = [0.08, w - 0.08];
-    for (let x = 2.5; x < w - 1.5; x += 3) beamXs.push(x);
+    for (let x = 2.5; x < w - 1.5; x += 3) {
+      const cand = [x, x - 0.6, x + 0.6].find((c) => keepClear.every(([kx, r]) => Math.abs(c - kx) > r));
+      if (cand !== undefined) beamXs.push(cand);
+    }
     for (const bx of beamXs) {
       const post = add(new THREE.CylinderGeometry(0.11, 0.14, WALL_H, 8), wood, bx, WALL_H / 2, 0.12);
       post.rotation.z = Math.sin(bx * 3.1) * 0.04;
@@ -518,24 +526,26 @@ export function createBurrowScene(container: HTMLElement, opts: { lowPower: bool
       const len = 0.3 + ((i * 0.77) % 1) * 0.7;
       const pts = [] as THREE.Vector3[];
       for (let k = 0; k <= 5; k++) pts.push(new THREE.Vector3(x + Math.sin(k * 1.3 + i) * 0.06, WALL_H - (k / 5) * len, z + Math.cos(k + i) * 0.04));
-      add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 10, 0.018 * (1.2 - (i % 3) * 0.2), 5, false), rootM, 0, 0, 0, group, false);
+      add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 10, 0.018 * (1.2 - (i % 3) * 0.2), 5, false), rootM, 0, 0, 0, group, false).userData.ceiling = true;
     }
 
     // --- hanging lanterns ---
     const lanternGlow = track(new THREE.MeshStandardMaterial({ color: 0xffe3a0, emissive: 0xffb04a, emissiveIntensity: 2.0 }));
     const lanternPos: THREE.Vector3[] = special ? [] : w >= 8 ? [new THREE.Vector3(w * 0.3, WALL_H - 0.75, d * 0.5), new THREE.Vector3(w * 0.72, WALL_H - 0.75, d * 0.5)] : [new THREE.Vector3(id === 'entry' ? w * 0.36 : w * 0.5, WALL_H - 0.75, d * 0.62)];
     for (const lp of lanternPos) {
-      add(new THREE.CylinderGeometry(0.008, 0.008, 0.65, 4), woodDark, lp.x, lp.y + 0.52, lp.z, group, false);
-      add(new THREE.CylinderGeometry(0.12, 0.14, 0.05, 6), track(std(0x3a3a40, 0.5, { metalness: 0.4 })), lp.x, lp.y + 0.2, lp.z);
-      add(new THREE.ConeGeometry(0.14, 0.12, 6), track(std(0x3a3a40, 0.5, { metalness: 0.4 })), lp.x, lp.y + 0.28, lp.z);
-      add(new THREE.CylinderGeometry(0.11, 0.11, 0.3, 6), lanternGlow, lp.x, lp.y, lp.z, group, false);
+      const lg = new THREE.Group();
+      lg.userData.ceiling = true;
+      group.add(lg);
+      add(new THREE.CylinderGeometry(0.008, 0.008, 0.65, 4), woodDark, lp.x, lp.y + 0.52, lp.z, lg, false);
+      add(new THREE.CylinderGeometry(0.12, 0.14, 0.05, 6), track(std(0x3a3a40, 0.5, { metalness: 0.4 })), lp.x, lp.y + 0.2, lp.z, lg);
+      add(new THREE.ConeGeometry(0.14, 0.12, 6), track(std(0x3a3a40, 0.5, { metalness: 0.4 })), lp.x, lp.y + 0.28, lp.z, lg);
+      add(new THREE.CylinderGeometry(0.11, 0.11, 0.3, 6), lanternGlow, lp.x, lp.y, lp.z, lg, false);
     }
     group.userData.lanterns = lanternPos;
 
     // --- round windows (light wells) ---
     if (!special) {
-      const wx = id === 'entry' ? [0.95] : w >= 8 ? [w * 0.34, w * 0.66] : [w * 0.5];
-      for (const x of wx) {
+      for (const x of winXs) {
         const wm = windowMaterial();
         windowMats.push(wm);
         track(wm);
@@ -1065,7 +1075,7 @@ export function createBurrowScene(container: HTMLElement, opts: { lowPower: bool
     const b = builds.get(roomId);
     const special = room.special;
     const dark = night || !!special;
-    hemi.intensity = special ? 0.32 : night ? 0.38 : 0.95;
+    hemi.intensity = special ? 0.4 : night ? 0.5 : 0.95;
     hemi.color.set(night ? 0xbfc8ff : 0xfff2dc);
     key.intensity = special ? 0.35 : night ? 0.45 : 1.35;
     key.color.set(night ? 0xa8b4ff : 0xffe7c4);
@@ -1074,7 +1084,7 @@ export function createBurrowScene(container: HTMLElement, opts: { lowPower: bool
     const lp: THREE.Vector3[] = b?.group.userData.lanterns ?? [];
     lanterns.forEach((l, i) => {
       const p = lp[i];
-      l.intensity = p ? (dark ? 7 : 4.5) : 0;
+      l.intensity = p ? (dark ? 10 : 4.5) : 0;
       if (p) l.position.copy(p).add(new THREE.Vector3(0, -0.1, 0.1));
     });
     // lamps: on unless toggled off; brightest at night
@@ -1558,6 +1568,7 @@ export function createBurrowScene(container: HTMLElement, opts: { lowPower: bool
     },
     setMode: (m) => {
       mode = m;
+      for (const b of builds.values()) b.group.traverse((o) => { if (o.userData.ceiling) o.visible = m === 'walk'; });
       if (gridLines) gridLines.visible = m === 'decorate';
       if (m === 'decorate') {
         if (sitting) standUp();
