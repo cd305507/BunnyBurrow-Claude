@@ -272,7 +272,7 @@ function buildDigby(): THREE.Group {
 // ----------------------------------------------------------------------------
 // scene factory
 // ----------------------------------------------------------------------------
-export type BurrowScene = BurrowSceneApi & { onEvent: (fn: (e: BurrowSceneEvent) => void) => void };
+export type BurrowScene = BurrowSceneApi & { onEvent: (fn: (e: BurrowSceneEvent) => void) => void; debugState: () => Record<string, unknown> };
 
 export function createBurrowScene(container: HTMLElement, opts: { lowPower: boolean; appearance: BunnyAppearance }): BurrowScene {
   const { lowPower } = opts;
@@ -1014,6 +1014,7 @@ export function createBurrowScene(container: HTMLElement, opts: { lowPower: bool
     sitting = null;
     path = [];
     pendingArrive = null;
+    keyDir.set(0, 0);
     const b = builds.get(id)!;
     const entryExit = from ? exitsOf(id).find((e) => e.to === from) : undefined;
     if (entryExit) {
@@ -1021,7 +1022,7 @@ export function createBurrowScene(container: HTMLElement, opts: { lowPower: bool
       pos.set(entryExit.cx + 0.5 + ix, 0, entryExit.cz + 0.5 + iz);
       yaw = Math.atan2(ix, iz);
     } else if (id === 'entry') {
-      pos.set(3, 0, 1.4);
+      pos.set(3, 0, 2.2);
       yaw = 0;
     } else {
       pos.set(room.w / 2, 0, room.d / 2);
@@ -1557,6 +1558,7 @@ export function createBurrowScene(container: HTMLElement, opts: { lowPower: bool
   // ------------------------------------------------------------------------
   const api: BurrowScene = {
     onEvent: (fn) => (onEvent = fn),
+    debugState: () => ({ x: pos.x, z: pos.z, path: path.length, sitting: !!sitting, mode, key: [keyDir.x, keyDir.y], dig: !!digAnim }),
     showRoom,
     syncRoom: (st) => {
       states = { ...states, [roomId]: st };

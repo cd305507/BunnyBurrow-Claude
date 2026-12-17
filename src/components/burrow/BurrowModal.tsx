@@ -461,6 +461,27 @@ export function BurrowModal({ getSave, commitBurrow, appearance, onCustomize, on
   }, [selected, burrow]);
 
   // ------------------------------------------------------------ pointer input
+  // press-and-drag joystick for walking (taps still walk to a spot)
+  const stick = useRef<{ id: number; sx: number; sy: number; active: boolean } | null>(null);
+  const [stickUi, setStickUi] = useState<{ x: number; y: number; kx: number; ky: number } | null>(null);
+  const stickVec = useRef({ x: 0, z: 0 });
+  const keyVec = useRef({ x: 0, z: 0 });
+  const pushMove = () => {
+    const x = stickVec.current.x + keyVec.current.x;
+    const z = stickVec.current.z + keyVec.current.z;
+    if ((x || z) && sceneRef.current?.isSitting()) {
+      sceneRef.current.standUp();
+      sceneRef.current.setBath(null);
+    }
+    sceneRef.current?.keyMove(modeRef.current === 'walk' ? x : 0, modeRef.current === 'walk' ? z : 0);
+  };
+  const endStick = () => {
+    stick.current = null;
+    stickVec.current = { x: 0, z: 0 };
+    setStickUi(null);
+    pushMove();
+  };
+
   const drag = useRef<{
     id: number;
     sx: number;
@@ -477,7 +498,11 @@ export function BurrowModal({ getSave, commitBurrow, appearance, onCustomize, on
     bunnyAudio.unlock();
     const sc = sceneRef.current;
     if (!sc) return;
-    (ev.target as HTMLElement).setPointerCapture?.(ev.pointerId);
+    try {
+      (ev.target as HTMLElement).setPointerCapture?.(ev.pointerId);
+    } catch {
+      /* some browsers refuse capture; movement still works without it */
+    }
     const d: NonNullable<typeof drag.current> = { id: ev.pointerId, sx: ev.clientX, sy: ev.clientY, moved: false, grabDx: 0, grabDz: 0 };
     if (modeRef.current === 'decorate') {
       const p = sc.pick(ev.clientX, ev.clientY);
@@ -493,8 +518,27 @@ export function BurrowModal({ getSave, commitBurrow, appearance, onCustomize, on
       }
     }
     drag.current = d;
+    if (modeRef.current === 'walk') stick.current = { id: ev.pointerId, sx: ev.clientX, sy: ev.clientY, active: false };
   };
   const onPointerMove = (ev: React.PointerEvent) => {
+    const st = stick.current;
+    if (st && st.id === ev.pointerId && modeRef.current === 'walk') {
+      const dx = ev.clientX - st.sx;
+      const dy = ev.clientY - st.sy;
+      const len = Math.hypot(dx, dy);
+      if (!st.active && len > 14) st.active = true;
+      if (st.active) {
+        const max = 56;
+        const k = Math.min(1, len / max);
+        const nx = len ? dx / len : 0;
+        const ny = len ? dy / len : 0;
+        // the camera looks into the room: screen right = +x, screen down = +z
+        stickVec.current = { x: nx * k, z: ny * k };
+        setStickUi({ x: st.sx, y: st.sy, kx: nx * Math.min(len, max), ky: ny * Math.min(len, max) });
+        pushMove();
+      }
+      return;
+    }
     const d = drag.current;
     const sc = sceneRef.current;
     if (!d || !sc || d.id !== ev.pointerId || !d.uid) return;
@@ -525,6 +569,14 @@ export function BurrowModal({ getSave, commitBurrow, appearance, onCustomize, on
     sc.setGhost({ itemId: it.itemId, x, z, rot: it.rot, ok: chk.ok, y });
   };
   const onPointerUp = (ev: React.PointerEvent) => {
+    if (stick.current && stick.current.id === ev.pointerId) {
+      const wasActive = stick.current.active;
+      endStick();
+      if (wasActive) {
+        drag.current = null;
+        return;
+      }
+    }
     const d = drag.current;
     drag.current = null;
     const sc = sceneRef.current;
@@ -551,30 +603,30 @@ export function BurrowModal({ getSave, commitBurrow, appearance, onCustomize, on
     sc.walkTo(p as BurrowPick);
   };
 
-  // keyboard
+  // keyboard (listeners registered once; read live state through refs)
+  const hotkeys = useRef<{ undo: () => void; redo: () => void; edit: typeof edit; exitDecorate: () => void; panel: Panel; closePanel: () => void }>(null!);
+  hotkeys.current = { undo, redo, edit, exitDecorate, panel, closePanel: () => setPanel(null) };
   useEffect(() => {
     const keys = new Set<string>();
     const update = () => {
       const x = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
       const z = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
-      if ((x || z) && sceneRef.current?.isSitting()) {
-        sceneRef.current.standUp();
-        sceneRef.current.setBath(null);
-      }
-      sceneRef.current?.keyMove(modeRef.current === 'walk' ? x : 0, modeRef.current === 'walk' ? z : 0);
+      keyVec.current = { x, z };
+      pushMove();
     };
     const down = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      const h = hotkeys.current;
       if (modeRef.current === 'decorate') {
-        if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
-        if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); redo(); return; }
-        if (k === 'r' && selectedRef.current) { edit((b) => rotateItem(b, roomRef.current, selectedRef.current!)); return; }
-        if ((k === 'delete' || k === 'backspace') && selectedRef.current) { edit((b) => putAway(b, roomRef.current, selectedRef.current!)); setSelected(null); return; }
+        if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); if (e.shiftKey) h.redo(); else h.undo(); return; }
+        if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); h.redo(); return; }
+        if (k === 'r' && selectedRef.current) { h.edit((b) => rotateItem(b, roomRef.current, selectedRef.current!)); return; }
+        if ((k === 'delete' || k === 'backspace') && selectedRef.current) { h.edit((b) => putAway(b, roomRef.current, selectedRef.current!)); setSelected(null); return; }
       }
       if (k === 'escape') {
-        if (panel) setPanel(null);
-        else if (modeRef.current === 'decorate') exitDecorate();
+        if (h.panel) h.closePanel();
+        else if (modeRef.current === 'decorate') h.exitDecorate();
         return;
       }
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
@@ -587,13 +639,23 @@ export function BurrowModal({ getSave, commitBurrow, appearance, onCustomize, on
       keys.delete(e.key.toLowerCase());
       update();
     };
+    // a key held while walking in (or released while the tab was hidden) must never leave the bunny stuck
+    const reset = () => {
+      keys.clear();
+      update();
+    };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
+    window.addEventListener('blur', reset);
+    document.addEventListener('visibilitychange', reset);
     return () => {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', reset);
+      document.removeEventListener('visibilitychange', reset);
     };
-  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
 
@@ -645,11 +707,20 @@ export function BurrowModal({ getSave, commitBurrow, appearance, onCustomize, on
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={() => {
+          endStick();
           drag.current = null;
           sceneRef.current?.setGhost(null);
           sceneRef.current?.setHidden([]);
         }}
       />
+
+      {stickUi && (
+        <div className="pointer-events-none absolute z-[5]" style={{ left: stickUi.x - 48, top: stickUi.y - 48 }}>
+          <div className="relative h-24 w-24 rounded-full border-2 border-white/60 bg-white/15 backdrop-blur-sm">
+            <div className="absolute h-11 w-11 rounded-full bg-white/80 shadow-lg" style={{ left: 26 + stickUi.kx * 0.5, top: 26 + stickUi.ky * 0.5 }} />
+          </div>
+        </div>
+      )}
 
       {/* fade */}
       <div className="pointer-events-none absolute inset-0 bg-black transition-opacity duration-300" style={{ opacity: fade }} />
@@ -720,7 +791,7 @@ export function BurrowModal({ getSave, commitBurrow, appearance, onCustomize, on
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[4] flex justify-center p-3" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
           <div className={`${pill} !pointer-events-none !text-[11px] sm:!text-xs`}>
             {burrow.isNight ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
-            Tap to walk · tap furniture to use it · tap Digby to dig
+            Drag or tap to walk · tap furniture to use it · tap Digby to dig
           </div>
         </div>
       )}
