@@ -206,6 +206,31 @@ class BunnyAudio {
     this.playTone(290, 840, 0.2, 'triangle', 0.11, 0.04);
   }
 
+  /** Fishing sounds: cast whoosh, plop, nibble plips, bite splash, reel clicks, snap, fanfares. */
+  public playFish(
+    kind: 'whoosh' | 'plop' | 'plip' | 'bite' | 'hook' | 'perfect' | 'click' | 'snap' | 'splash' | 'catch' | 'legend' | 'fanfare' | 'ominous' | 'sparkle',
+  ): void {
+    this.unlock();
+    const T = (a: number, b: number, d: number, type: OscillatorType, v: number, delay = 0) => this.playTone(a, b, d, type, v, delay);
+    const N = (d: number, f: BiquadFilterType, a: number, b: number, v: number, delay = 0) => this.playFilteredNoise(d, f, a, b, v, delay);
+    switch (kind) {
+      case 'whoosh': N(0.32, 'bandpass', 600, 2400, 0.09); break;
+      case 'plop': T(520, 160, 0.14, 'sine', 0.14); N(0.1, 'lowpass', 1400, 500, 0.05, 0.02); break;
+      case 'plip': T(1300, 900, 0.06, 'sine', 0.07); break;
+      case 'bite': this.playSplash(); T(660, 990, 0.12, 'triangle', 0.1, 0.05); break;
+      case 'hook': T(440, 660, 0.1, 'triangle', 0.1); break;
+      case 'perfect': T(880, 1320, 0.12, 'sine', 0.1); T(1320, 1760, 0.14, 'sine', 0.08, 0.08); break;
+      case 'click': T(2200, 1800, 0.02, 'square', 0.025); break;
+      case 'snap': T(900, 120, 0.3, 'sawtooth', 0.08); break;
+      case 'splash': this.playSplash(); break;
+      case 'catch': [523, 659, 784, 1046].forEach((f, i) => T(f, f, 0.16, 'triangle', 0.1, i * 0.09)); break;
+      case 'legend': [392, 523, 659, 784, 1046, 1318].forEach((f, i) => T(f, f * 1.01, 0.22, 'triangle', 0.11, i * 0.11)); break;
+      case 'fanfare': [523, 784, 659, 1046].forEach((f, i) => T(f, f, 0.2, 'sine', 0.1, i * 0.12)); break;
+      case 'ominous': [110, 104, 98].forEach((f, i) => T(f, f * 0.98, 0.5, 'sine', 0.16, i * 0.45)); break;
+      case 'sparkle': [1568, 2093, 2637].forEach((f, i) => T(f, f, 0.1, 'sine', 0.05, i * 0.07)); break;
+    }
+  }
+
   public playSplash(): void {
     this.unlock();
     this.playTone(320, 140, 0.12, 'sine', 0.1, 0);

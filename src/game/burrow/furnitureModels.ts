@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { FURNITURE_BY_ID, footprint, type FurnitureDef } from './burrowData';
+import { FISH_BY_ID } from '../fishing/fishingData';
 
 export interface FurnitureModel {
   group: THREE.Group;
@@ -1674,6 +1675,26 @@ Object.assign(B, {
     for (const sx of [-1, 1]) mesh(rbox(0.22, 0.38, 0.36, 0.05), st, sx * w * 0.32, 0.19, 0, o);
     for (let i = 0; i < 5; i++) mesh(sph(0.08, 8), mat(C.moss, 1), -0.6 + i * 0.3, 0.48, Math.sin(i) * 0.12, o).scale.y = 0.35;
     out.seat = { y: 0.5, z: 0 };
+  },
+  trophy_cup: ({ o, def }: Ctx) => {
+    const col = def.id.endsWith('gold') ? 0xf1c75a : def.id.endsWith('silver') ? 0xd8dde4 : 0xc88a52;
+    const m = mat(col, 0.3, { metalness: 0.65 });
+    mesh(rbox(0.3, 0.08, 0.3, 0.03), mat(C.walnut), 0, 0.04, 0, o);
+    mesh(cyl(0.04, 0.06, 0.16, 12), m, 0, 0.16, 0, o);
+    mesh(cyl(0.16, 0.06, 0.22, 20), m, 0, 0.35, 0, o);
+    for (const sx of [-1, 1]) mesh(tor(0.06, 0.015), m, sx * 0.17, 0.36, 0, o).rotation.y = Math.PI / 2;
+  },
+  fish_trophy: ({ o, def }: Ctx) => {
+    const f = FISH_BY_ID[def.id.replace(/^trophy_/, '')];
+    const toNum = (c: string | undefined, fb: number) => { try { return c && c.startsWith('#') ? new THREE.Color(c).getHex() : fb; } catch { return fb; } };
+    mesh(rbox(0.12, 0.3, 0.12, 0.03), mat(C.walnut), 0, 0.15, -0.05, o);
+    mesh(rbox(0.5, 0.34, 0.05, 0.04), mat(C.walnut), 0, 0.46, -0.08, o);
+    const body = mesh(sph(0.12, 14), mat(toNum(f?.colors.body, 0x8fb1c0), 0.5), 0, 0.46, -0.02, o);
+    body.scale.set(1.6, 0.8, 0.5);
+    const tail = mesh(g('fishTail', () => new THREE.ConeGeometry(0.08, 0.14, 3)), mat(toNum(f?.colors.fin, 0x6a90a8), 0.5), -0.24, 0.46, -0.02, o);
+    tail.rotation.z = Math.PI / 2;
+    mesh(sph(0.018, 8), mat(0x2a2230, 0.3), 0.13, 0.49, 0.03, o);
+    mesh(rbox(0.22, 0.05, 0.02, 0.01), brass(), 0, 0.33, -0.05, o);
   },
   crystal_shelf: ({ o, w, d }: Ctx) => {
     const m = mat(0x9a7bd8, 0.2, { metalness: 0.2, emissive: 0x24104a });
