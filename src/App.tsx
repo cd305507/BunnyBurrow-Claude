@@ -8,7 +8,6 @@ import { BunnyBrigadeModal } from './components/BunnyBrigadeModal';
 import { BurrowModal } from './components/burrow/BurrowModal';
 import { FurnitureShopModal } from './components/FurnitureShopModal';
 import { FishingModal } from './components/fishing/FishingModal';
-import { FishingClock } from './components/fishing/FishingClock';
 import { fishingDebug, type FishingChange, type FishingSave } from './game/fishing/fishingData';
 
 if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('fishdebug')) fishingDebug.enabled = true;
@@ -831,7 +830,6 @@ export default function App() {
         />
       )}
 
-      {activeModal === 'none' && <FishingClock />}
 
       {activeModal === 'fishing' && (
         <FishingModal key={fishingTarget} target={fishingTarget} getSave={getSaveForBurrow} commitFishing={commitFishing} onClose={() => setActiveModal('none')} />

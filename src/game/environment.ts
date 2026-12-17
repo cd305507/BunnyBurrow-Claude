@@ -4738,7 +4738,7 @@ export function buildWorldEnvironment(
   );
   for (let i = 0; i < 20; i++) {
     const a = (i / 20) * Math.PI * 2;
-    const dist = 162 + (i % 3) * 14;
+    const dist = 186 + (i % 3) * 12; // starts well beyond the playable edge
     const h = 20 + (i % 4) * 7;
     const hill = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(30, h, 20)), innerRidgeMat);
     hill.position.set(Math.cos(a) * dist, h * 0.34 - 2, Math.sin(a) * dist);
@@ -4748,7 +4748,7 @@ export function buildWorldEnvironment(
   }
   for (let i = 0; i < 18; i++) {
     const a = (i / 18) * Math.PI * 2 + 0.18;
-    const dist = 198 + (i % 2) * 18;
+    const dist = 232 + (i % 2) * 18;
     const h = 30 + (i % 4) * 9;
     const peak = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(36, h, 20)), farRidgeMat);
     peak.position.set(Math.cos(a) * dist, h * 0.35 - 3, Math.sin(a) * dist);

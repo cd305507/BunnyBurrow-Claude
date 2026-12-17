@@ -381,6 +381,12 @@ export interface RiverDock {
 }
 
 export const RIVER_BRIDGES: RiverBridge[] = [];
+/** Solid river scenery (tunnel walls, waterwheel mill, rocks at the falls lip): you can't walk through these. */
+export const RIVER_COLLIDERS: Array<{ x: number; z: number; radius: number }> = [];
+/** Boulders around the lip of Bramble Falls (shared by the scenery and the colliders). */
+export const FALLS_ROCKS: Array<{ x: number; z: number; scale: number; sink: number; rx: number; ry: number; stretch: number }> = [];
+/** The village waterwheel and its little mill house. */
+export const WATERWHEEL = { x: 0, z: 0, y: 0, rot: 0, millX: 0, millZ: 0 };
 export const RIVER_DOCKS: RiverDock[] = [];
 
 const BRIDGE_SPOTS: Array<{ id: string; kind: RiverBridgeKind; x: number; z: number }> = [
@@ -423,6 +429,46 @@ function setupCrossings(): void {
       waterY: r.y,
       deckRise: b.kind === 'stone' ? 2.0 : 1.75,
     });
+  }
+  // Glowcap Tunnel walls along both banks
+  for (let i = 0; i < RIVER.length; i += 2) {
+    const r = RIVER[i];
+    if (r.feature !== 'tunnel') continue;
+    for (const side of [1, -1]) {
+      const d = (r.hw + 1.4) * side;
+      RIVER_COLLIDERS.push({ x: r.x - r.tz * d, z: r.z + r.tx * d, radius: 1.25 });
+    }
+  }
+  // Bramble Falls lip boulders (deterministic)
+  {
+    const lip = RIVER[FALLS_INDEX];
+    let seed = 71;
+    const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let k = 0; k < 16; k++) {
+      const side = k % 2 === 0 ? 1 : -1;
+      const out = lip.hw + 0.8 + rand() * 3.5;
+      const back = -rand() * 10;
+      const x = lip.x - lip.tz * out * side + lip.tx * back;
+      const z = lip.z + lip.tx * out * side + lip.tz * back;
+      const scale = 1.1 + rand() * 1.8;
+      FALLS_ROCKS.push({ x, z, scale, sink: 0.2 + rand() * 2, rx: rand() * 3, ry: rand() * 3, stretch: 0.9 + rand() });
+      RIVER_COLLIDERS.push({ x, z, radius: scale * 0.95 });
+    }
+  }
+  // Waterwheel on the east bank just downstream of the stone bridge
+  {
+    const stone = RIVER_BRIDGES.find((b) => b.id === 'village_stone');
+    if (stone) {
+      const r = RIVER[Math.min(RIVER.length - 1, stone.index + 9)];
+      const d = -(r.hw + 0.3);
+      WATERWHEEL.x = r.x - r.tz * d;
+      WATERWHEEL.z = r.z + r.tx * d;
+      WATERWHEEL.y = r.y + 1.0;
+      WATERWHEEL.rot = Math.atan2(r.tx, r.tz);
+      WATERWHEEL.millX = WATERWHEEL.x + Math.cos(WATERWHEEL.rot) * 2.4;
+      WATERWHEEL.millZ = WATERWHEEL.z - Math.sin(WATERWHEEL.rot) * 2.4;
+      RIVER_COLLIDERS.push({ x: WATERWHEEL.millX, z: WATERWHEEL.millZ, radius: 1.9 });
+    }
   }
   for (const d of DOCK_SPOTS) {
     const i = nearestRiverIndex(d.x, d.z);

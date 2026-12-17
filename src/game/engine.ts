@@ -8,7 +8,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { bunnyAudio } from './audio';
 import { BOAT_TYPES, SPEEDBOAT_CARROTS, SPEEDBOAT_LEVEL, createBoatSystem } from './boats';
 import { riverAt, riverCurrent } from './river';
-import { BASKET_APPLES, BASKET_REFILL_MS, TREE_APPLES, TREE_REGROW_MS, createOrchard, isRipe, nearestAppleSpot } from './orchard';
+import { TREE_APPLES, TREE_REGROW_MS, createOrchard, isRipe, nearestAppleSpot } from './orchard';
 import { BabyKeepOutZone, createBabyBunnySystem } from './babyBunnies';
 import { createBunnyRig } from './bunnyModel';
 import { createCollectiblesSystem } from './collectibles';
@@ -390,6 +390,7 @@ export function mountBunnyburrowEngine(
     pond: { x: POND_CENTER.x, z: POND_CENTER.z, r: POND_RADIUS, island: POND_ISLAND_RADIUS, y: getPondWaterY() },
     splash: (x, y, z, size) => reactiveWorld.spawnWaterRipple(x, y + 0.02, z, size),
     playSplash: () => bunnyAudio.playSplash(),
+    ground: (x, z) => getTerrainHeight(x, z),
   });
   if (saveState.boating?.favorite) boats.placeFavorite(saveState.boating.favorite);
   // hidden test hook (only with ?bbtest in the address)
@@ -413,6 +414,8 @@ export function mountBunnyburrowEngine(
   let boatBumpedThisRun = false;
   let boatCamExtra = 0;
   let isSwimming = false;
+  let swimBlend = 0;
+  let swimRippleTimer = 0;
   const _seat = new THREE.Vector3();
 
   // Apple Orchard
@@ -424,27 +427,46 @@ export function mountBunnyburrowEngine(
     if (currentInterior) return null;
     const near = nearestAppleSpot(playerPos.x, playerPos.z, 2.4);
     if (!near) return null;
-    const ripe = isRipe(saveState.appleHarvests?.[near.spot.id], near.kind === 'tree' ? TREE_REGROW_MS : BASKET_REFILL_MS);
+    const ripe = isRipe(saveState.appleHarvests?.[near.spot.id], TREE_REGROW_MS);
     return { ...near, ripe };
   };
+  /** Shake an apple tree: apples tumble down to be picked up. */
   const harvestApples = () => {
     const near = nearbyApples();
     if (!near) return false;
     if (!near.ripe) {
-      emitToast({ kind: 'info', title: near.kind === 'tree' ? 'No ripe apples yet' : 'This basket is empty', subtitle: near.kind === 'tree' ? 'Apples regrow in a few minutes.' : 'Baskets refill in about 15 minutes.' });
+      emitToast({ kind: 'info', title: 'No ripe apples yet', subtitle: 'This tree regrows its apples in a few minutes.' });
       return true;
     }
-    const n = near.kind === 'tree' ? TREE_APPLES : BASKET_APPLES;
-    saveState.apples = (saveState.apples ?? 0) + n;
     (saveState.appleHarvests ??= {})[near.spot.id] = Date.now();
-    if (near.kind === 'tree') orchard.shake(near.spot.id);
+    orchard.shake(near.spot.id);
     syncOrchard();
-    awardXp(near.kind === 'tree' ? 6 : 10);
-    bunnyAudio.playCloverCollect();
-    collectibles.spawnEffectBurst(near.spot.x, getTerrainHeight(near.spot.x, near.spot.z) + 1.4, near.spot.z, 'petal', 10);
-    emitToast({ kind: 'carrot', title: `+${n} Apples`, subtitle: near.kind === 'tree' ? 'Fresh from the Apple Orchard!' : 'A whole harvest basket!' });
-    persistProgress(true);
+    bunnyAudio.playInteract();
+    emitToast({ kind: 'info', title: 'Apples tumbled down!', subtitle: 'Hop over them to pick them up.' });
     return true;
+  };
+  let applePickupTotal = 0;
+  let applePickupToastTimer = 0;
+  const pickUpApples = (dt: number) => {
+    applePickupToastTimer = Math.max(0, applePickupToastTimer - dt);
+    if (currentInterior || ridingBoat) return;
+    const got = orchard.collectNear(playerPos.x, playerPos.z, saveState.appleHarvests ?? {});
+    if (got.apples > 0) {
+      saveState.apples = (saveState.apples ?? 0) + got.apples;
+      const now = Date.now();
+      for (const id of got.ids) (saveState.appleHarvests ??= {})[id] = now;
+      syncOrchard();
+      awardXp(got.basket ? 10 : 2 * got.apples);
+      bunnyAudio.playCloverCollect();
+      collectibles.spawnEffectBurst(playerPos.x, playerPos.y + 0.6, playerPos.z, 'petal', 6);
+      applePickupTotal += got.apples;
+      persistProgress(false);
+    }
+    if (applePickupTotal > 0 && applePickupToastTimer <= 0) {
+      emitToast({ kind: 'carrot', title: `+${applePickupTotal} Apple${applePickupTotal > 1 ? 's' : ''}`, subtitle: 'Fresh from the Apple Orchard!' });
+      applePickupTotal = 0;
+      applePickupToastTimer = 1.5;
+    }
   };
 
   // Tiny life vest the bunny wears while boating
@@ -621,7 +643,7 @@ export function mountBunnyburrowEngine(
     const walk = getWalkableHeight(x, z, actorY);
     const w = waterHere(x, z);
     // deep water: the bunny floats and swims at the surface
-    if (w && w.depth > SWIM_DEPTH) return Math.max(walk, w.y - 0.5);
+    if (w && w.depth > SWIM_DEPTH) return Math.max(walk, w.y - 0.62);
     return walk;
   };
 
@@ -3635,9 +3657,9 @@ export function mountBunnyburrowEngine(
       nearbyInteractable = {
         id: ap.spot.id,
         kind: 'apples',
-        label: ap.kind === 'tree' ? (ap.ripe ? 'Shake the apple tree' : 'Apples are still growing') : ap.ripe ? 'Collect the apple basket' : 'Empty apple basket',
-        actionShort: ap.kind === 'tree' ? 'Shake tree' : 'Collect',
-        description: ap.kind === 'tree' ? `+${TREE_APPLES} apples` : `+${BASKET_APPLES} apples`,
+        label: ap.ripe ? 'Shake the apple tree' : 'Apples are still growing',
+        actionShort: 'Shake tree',
+        description: `${TREE_APPLES} apples tumble down`,
         canAct: ap.ripe,
       };
     } else if (!currentInterior && !nearbyInteractable) {
@@ -4252,17 +4274,14 @@ export function mountBunnyburrowEngine(
 
       if (!currentInterior) {
         if (waterRippleCooldown > 0) waterRippleCooldown = Math.max(0, waterRippleCooldown - dt);
-        const inStream =
-          getStreamDepth(playerPos.x, playerPos.z) > 0.25 &&
-          playerPos.y <= getTerrainHeight(playerPos.x, playerPos.z) + 0.24;
+        const riverW = !ridingBoat ? waterHere(playerPos.x, playerPos.z) : null;
+        const inStream = !!riverW && getPondOffset(playerPos.x, playerPos.z) >= -0.35 && playerPos.y <= riverW.y + 0.1;
         const inPond =
           getPondOffset(playerPos.x, playerPos.z) < -0.35 &&
           playerPos.y <= getPondWaterY() + 0.14;
         const inWater = inStream || inPond;
         if (inWater) {
-          const waterSurfaceY = inPond
-            ? getPondWaterY()
-            : getTerrainHeight(playerPos.x, playerPos.z) + 0.2;
+          const waterSurfaceY = inPond ? getPondWaterY() : riverW ? riverW.y : getTerrainHeight(playerPos.x, playerPos.z) + 0.2;
           if (!wasInWater) {
             bunnyAudio.playSplash();
             reactiveWorld.spawnWaterRipple(playerPos.x, waterSurfaceY, playerPos.z, 1.35);
@@ -4293,9 +4312,7 @@ export function mountBunnyburrowEngine(
       }
       bunny.root.position.copy(playerPos);
       bunny.root.rotation.y = playerYaw;
-      // swimming: lean forward and bob; boating: sit tight in a life vest
-      bunny.root.rotation.x = isSwimming ? -0.32 : 0;
-      if (isSwimming) bunny.root.position.y += Math.sin(elapsed * 5.5) * 0.05;
+      bunny.root.rotation.x = 0;
       lifeVest.visible = ridingBoat;
       bunny.contactShadow.position.y = Math.max(0.02, groundY - playerPos.y + 0.02);
       const heightAboveGround = Math.max(0, playerPos.y - groundY);
@@ -4309,6 +4326,43 @@ export function mountBunnyburrowEngine(
         verticalVelocity: verticalVel,
         squeakTimer,
       });
+      // Swimming pose: body stretched out flat, head up, ears back, kicking legs & paddling paws
+      swimBlend = THREE.MathUtils.damp(swimBlend, isSwimming ? 1 : 0, 6, dt);
+      if (swimBlend > 0.01) {
+        const k = swimBlend;
+        const moving = Math.min(1, horizSpeed / 4);
+        const stroke = elapsed * (5 + moving * 5);
+        const kick = Math.sin(stroke) * (0.35 + moving * 0.55);
+        const paddle = Math.sin(stroke + Math.PI / 2) * (0.3 + moving * 0.5);
+        bunny.bodyPivot.rotation.x = THREE.MathUtils.lerp(bunny.bodyPivot.rotation.x, 1.15, k);
+        bunny.bodyPivot.position.y = THREE.MathUtils.lerp(bunny.bodyPivot.position.y, 0.32 + Math.sin(stroke * 0.5) * 0.04, k);
+        bunny.bodyPivot.rotation.z = Math.sin(stroke * 0.5) * 0.08 * k;
+        bunny.bodyPivot.scale.set(1, 1, 1);
+        bunny.headGroup.rotation.x = THREE.MathUtils.lerp(bunny.headGroup.rotation.x, -1.0, k);
+        bunny.leftEarPivot.rotation.x += 0.9 * k;
+        bunny.rightEarPivot.rotation.x += 0.9 * k;
+        bunny.leftBackLeg.rotation.x = THREE.MathUtils.lerp(bunny.leftBackLeg.rotation.x, 0.9 + kick, k);
+        bunny.rightBackLeg.rotation.x = THREE.MathUtils.lerp(bunny.rightBackLeg.rotation.x, 0.9 - kick, k);
+        bunny.leftFrontArm.rotation.x = THREE.MathUtils.lerp(bunny.leftFrontArm.rotation.x, -1.3 + paddle, k);
+        bunny.rightFrontArm.rotation.x = THREE.MathUtils.lerp(bunny.rightFrontArm.rotation.x, -1.3 - paddle, k);
+        bunny.contactShadow.visible = !isSwimming;
+        // little bow wave while moving, gentle rings while treading water
+        swimRippleTimer -= dt;
+        const w = waterHere(playerPos.x, playerPos.z);
+        if (w && isSwimming && swimRippleTimer <= 0) {
+          const fx = Math.sin(playerYaw), fz = Math.cos(playerYaw);
+          if (moving > 0.2) {
+            reactiveWorld.spawnWaterRipple(playerPos.x + fx * 0.6, w.y + 0.02, playerPos.z + fz * 0.6, 0.7);
+            reactiveWorld.spawnWaterRipple(playerPos.x - fx * 0.5, w.y + 0.02, playerPos.z - fz * 0.5, 0.5);
+            swimRippleTimer = 0.28;
+          } else {
+            reactiveWorld.spawnWaterRipple(playerPos.x, w.y + 0.02, playerPos.z, 0.9);
+            swimRippleTimer = 1.1;
+          }
+        }
+      } else {
+        bunny.contactShadow.visible = true;
+      }
 
       if (!currentInterior) {
         for (const lm of LANDMARKS) {
@@ -4418,6 +4472,7 @@ export function mountBunnyburrowEngine(
 
       if (!currentInterior) boats.update(dt, elapsed, playerPos.x, playerPos.z);
       orchard.update(dt);
+      pickUpApples(dt);
       orchardSyncTimer += dt;
       if (orchardSyncTimer > 5) { orchardSyncTimer = 0; syncOrchard(); }
       fishingWorld.update(dt, elapsed, {

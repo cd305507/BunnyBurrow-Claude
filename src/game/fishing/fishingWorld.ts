@@ -190,13 +190,13 @@ export function createFishingWorld(scene: THREE.Scene, opts: { lowPower: boolean
   const K = (h: number, sky: string, hemi: number, sun: number, sunCol: string, env: number): Key => ({ h, sky: new THREE.Color(sky), hemi, sun, sunCol: new THREE.Color(sunCol), env });
   const keys: Key[] = [
     K(0, '#2c3560', 0.42, 0.45, '#9fb4ff', 0.18),
-    K(5, '#3d4478', 0.48, 0.55, '#b4b8ff', 0.2),
-    K(6.2, '#f2c7b4', 0.75, 1.5, '#ffc7a0', 0.26),
+    K(6, '#3d4478', 0.48, 0.55, '#b4b8ff', 0.2),
+    K(6.8, '#f2c7b4', 0.75, 1.5, '#ffc7a0', 0.26),
     K(8, '#d6e6ea', 0.95, 2.35, '#fff1d6', 0.32),
-    K(16.5, '#d6e6ea', 0.95, 2.35, '#fff1d6', 0.32),
-    K(18, '#f6c98e', 0.85, 1.9, '#ffb86a', 0.3),
-    K(19.5, '#c78aa0', 0.6, 0.9, '#ff9a8a', 0.24),
-    K(20.8, '#3a3f70', 0.45, 0.5, '#a8b4ff', 0.19),
+    K(18.2, '#d6e6ea', 0.95, 2.35, '#fff1d6', 0.32),
+    K(19, '#f6c98e', 0.85, 1.9, '#ffb86a', 0.3),
+    K(19.8, '#c78aa0', 0.6, 0.9, '#ff9a8a', 0.24),
+    K(20.6, '#3a3f70', 0.45, 0.5, '#a8b4ff', 0.19),
     K(24, '#2c3560', 0.42, 0.45, '#9fb4ff', 0.18),
   ];
   const tmpSky = new THREE.Color();

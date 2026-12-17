@@ -134,7 +134,7 @@ export const TACKLE_LEVELS = [
 // ----------------------------------------------------------------------------
 // Clock, weather, seasons
 // ----------------------------------------------------------------------------
-export const CYCLE_MS = 24 * 60 * 1000; // 24 real minutes per in-game day
+export const CYCLE_MS = 24 * 60 * 60 * 1000; // one real day (US Eastern time)
 let anchorReal = Date.now();
 let anchorVirtual = Date.now();
 let timeScale = 1;
@@ -155,18 +155,42 @@ export function skipHours(h: number) {
 export function setForcedRain(v: boolean | null) { forcedRain = v; }
 export const getTimeScale = () => timeScale;
 
-/** 0..24 in-game hour. Real 6:00 epoch offset so new players start mid-morning-ish. */
+// The world runs on real US Eastern time (daylight saving handled by the browser).
+const DAY_MS = 24 * 60 * 60 * 1000;
+let etCacheKey = -1;
+let etCacheOffset = 0;
+function easternOffsetMs(t: number): number {
+  const key = Math.floor(t / 900_000); // refresh every 15 minutes
+  if (key === etCacheKey) return etCacheOffset;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York',
+      year: 'numeric', month: 'numeric', day: 'numeric',
+      hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23',
+    }).formatToParts(new Date(t));
+    const v = (k: string) => Number(parts.find((p) => p.type === k)?.value ?? 0);
+    const asUtc = Date.UTC(v('year'), v('month') - 1, v('day'), v('hour'), v('minute'), v('second'));
+    etCacheOffset = Math.round((asUtc - t) / 60_000) * 60_000;
+  } catch {
+    etCacheOffset = -5 * 3600_000;
+  }
+  etCacheKey = key;
+  return etCacheOffset;
+}
+/** 0..24 hour of the day in US Eastern time. */
 export function gameHour(t = virtualNow()): number {
-  return ((((t + CYCLE_MS * 0.4) % CYCLE_MS) + CYCLE_MS) % CYCLE_MS) / CYCLE_MS * 24;
+  const local = t + easternOffsetMs(t);
+  return (((local % DAY_MS) + DAY_MS) % DAY_MS) / 3600_000;
 }
 export function gameDay(t = virtualNow()): number {
-  return Math.floor((t + CYCLE_MS * 0.4) / CYCLE_MS);
+  return Math.floor((t + easternOffsetMs(t)) / DAY_MS);
 }
 export function phaseAt(hour: number): Phase {
-  if (hour >= 5 && hour < 7) return 'dawn';
-  if (hour >= 7 && hour < 17) return 'day';
-  if (hour >= 17 && hour < 19) return 'golden';
-  if (hour >= 19 && hour < 20.5) return 'dusk';
+  // sunrise starts at 6am, sunset starts at 7pm (Eastern)
+  if (hour >= 6 && hour < 8) return 'dawn';
+  if (hour >= 8 && hour < 18) return 'day';
+  if (hour >= 18 && hour < 19) return 'golden';
+  if (hour >= 19 && hour < 20.6) return 'dusk';
   return 'night';
 }
 const hash = (n: number) => {

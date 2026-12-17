@@ -64,12 +64,15 @@ t('perfect hook +15% size; prices by rarity; Fish Fry Friday doubles', () => {
   assert.ok(F.sellPrice(F.FISH_BY_ID.old_whiskers, 120, false) >= 150);
   assert.equal(F.sellPrice(F.FISH_BY_ID.perch, 20, true), F.sellPrice(F.FISH_BY_ID.perch, 20, false) * 2);
 });
-t('clock: 24-min cycle hits every phase; rain ~15% of days', () => {
+t('clock: real Eastern time hits every phase; sunrise 6am, sunset 7pm; rain ~15% of days', () => {
   const seen = new Set<string>();
-  for (let m = 0; m < 24; m++) seen.add(F.phaseAt(F.gameHour(m * 60000)));
+  for (let h = 0; h < 24; h++) seen.add(F.phaseAt(F.gameHour(h * 3600_000)));
   assert.equal(seen.size, 5);
+  assert.equal(F.phaseAt(5.9), 'night'); assert.equal(F.phaseAt(6.1), 'dawn'); assert.equal(F.phaseAt(19.1), 'dusk'); assert.equal(F.phaseAt(21), 'night');
+  // noon UTC on a winter day is 7am Eastern
+  assert.ok(Math.abs(F.gameHour(Date.UTC(2026, 0, 15, 12)) - 7) < 0.01);
   let rainy = 0;
-  for (let d = 0; d < 2000; d++) { let r = false; for (let h = 0; h < 24; h += 0.5) if (F.weatherAt(d * F.CYCLE_MS + (h / 24) * F.CYCLE_MS - F.CYCLE_MS * 0.4).raining) r = true; if (r) rainy++; }
+  for (let d = 0; d < 2000; d++) { let r = false; for (let h = 0; h < 24; h += 0.5) if (F.weatherAt(Date.UTC(2026, 0, 1) + d * F.CYCLE_MS + h * 3600_000).raining) r = true; if (r) rainy++; }
   assert.ok(rainy > 220 && rainy < 380, String(rainy));
   assert.equal(F.seasonOf(11), 'winter'); assert.equal(F.seasonOf(3), 'spring'); assert.equal(F.seasonOf(9), 'autumn');
 });

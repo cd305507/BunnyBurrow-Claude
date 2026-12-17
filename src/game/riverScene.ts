@@ -11,6 +11,8 @@ import {
   RIVER_BRIDGES,
   RIVER_DOCKS,
   RiverSample,
+  FALLS_ROCKS,
+  WATERWHEEL,
 } from './river';
 
 interface Ctx {
@@ -226,22 +228,14 @@ export function buildRiverScene(ctx: Ctx): RiverScene {
   curtain(RIVER[FALLS_INDEX], RIVER[FALLS_INDEX + 1], 2.2);
   curtain(RIVER[DROP_INDEX - 1], RIVER[DROP_INDEX], 0.8);
 
-  // Bramble Falls rocky lip
+  // Bramble Falls rocky lip (shared positions: these are solid)
   {
     const rockGeo = trackGeo(new THREE.DodecahedronGeometry(1, 1));
-    const lip = RIVER[FALLS_INDEX];
-    const rand = rng(71);
-    for (let k = 0; k < 16; k++) {
-      const side = k % 2 === 0 ? 1 : -1;
-      const out = lip.hw + 0.5 + rand() * 3.5;
-      const back = -rand() * 10;
-      const x = lip.x - lip.tz * out * side + lip.tx * back;
-      const z = lip.z + lip.tx * out * side + lip.tz * back;
+    for (const fr of FALLS_ROCKS) {
       const r = new THREE.Mesh(rockGeo, materials.stone);
-      const sc = 1.1 + rand() * 1.8;
-      r.scale.set(sc, sc * (0.9 + rand()), sc);
-      r.position.set(x, ground(x, z) - 0.2 - rand() * 2, z);
-      r.rotation.set(rand() * 3, rand() * 3, 0);
+      r.scale.set(fr.scale, fr.scale * fr.stretch, fr.scale);
+      r.position.set(fr.x, ground(fr.x, fr.z) - fr.sink, fr.z);
+      r.rotation.set(fr.rx, fr.ry, 0);
       r.castShadow = true;
       statics.add(r);
     }
@@ -470,14 +464,10 @@ export function buildRiverScene(ctx: Ctx): RiverScene {
   // ---------------------------------------------------------------- village waterwheel
   let wheel: THREE.Group | null = null;
   {
-    const stone = RIVER_BRIDGES.find((b) => b.id === 'village_stone');
-    if (stone) {
-      const r = RIVER[Math.min(RIVER.length - 1, stone.index + 9)];
-      const side = -1; // east bank
-      const bx = r.x - r.tz * (r.hw + 0.3) * side, bz = r.z + r.tx * (r.hw + 0.3) * side;
+    if (WATERWHEEL.x !== 0 || WATERWHEEL.z !== 0) {
       const base = new THREE.Group();
-      base.position.set(bx, r.y + 1.0, bz);
-      base.rotation.y = Math.atan2(r.tx, r.tz);
+      base.position.set(WATERWHEEL.x, WATERWHEEL.y, WATERWHEEL.z);
+      base.rotation.y = WATERWHEEL.rot;
       group.add(base);
       wheel = new THREE.Group();
       base.add(wheel);
@@ -522,7 +512,7 @@ export function buildRiverScene(ctx: Ctx): RiverScene {
   {
     const tunnel = RIVER.map((r, i) => ({ r, i })).filter(({ r }) => r.feature === 'tunnel');
     const rockMat = materials.stone;
-    const archGeo = trackGeo(new THREE.TorusGeometry(1, 0.55, 6, 14, Math.PI));
+
     const capGeo = trackGeo(new THREE.SphereGeometry(0.28, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2));
     const stemGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.08, 0.3, 6));
     const capMats = ['#7ff5ff', '#b78cff', '#9dffb0'].map((c) =>
@@ -532,11 +522,11 @@ export function buildRiverScene(ctx: Ctx): RiverScene {
     const tr = rng(99);
     for (let k = 0; k < tunnel.length; k += 2) {
       const { r } = tunnel[k];
-      const a = new THREE.Mesh(archGeo, rockMat);
-      const span = r.hw + 1.2;
-      a.position.set(r.x, r.y - 0.2, r.z);
-      a.rotation.y = Math.atan2(r.tx, r.tz) + Math.PI / 2;
-      a.scale.set(span, 3.6, 1.35);
+      const span = r.hw + 1.4;
+      const a = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(span, 0.85, 8, 20, Math.PI)), rockMat);
+      a.position.set(r.x, r.y - 0.4, r.z);
+      a.rotation.y = Math.atan2(r.tx, r.tz); // arch spans across the flow
+      a.scale.set(1, 4.2 / span, 1.6);
       a.castShadow = true;
       a.receiveShadow = true;
       statics.add(a);

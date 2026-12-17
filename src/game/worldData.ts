@@ -9,7 +9,7 @@ import {
   TrialCourseDef,
 } from './types';
 import { APPLE_TREES } from './orchard';
-import { DROP_INDEX, RIVER, crossingDeckY, initRiver, riverAt, riverInfluence, shapeRiverTerrain } from './river';
+import { DROP_INDEX, RIVER, RIVER_COLLIDERS, crossingDeckY, initRiver, riverAt, riverInfluence, shapeRiverTerrain } from './river';
 
 export const WORLD_PLAYABLE_RADIUS = 138;
 export const WORLD_MESH_SIZE = 340;
@@ -2327,6 +2327,6 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
     rocks: rocks.filter(dry),
     shrubs: shrubs.filter(dry),
     mushrooms: mushrooms.filter(dry),
-    colliders: [...colliders.filter(dry), ...APPLE_TREES.map((t) => ({ x: t.x, z: t.z, radius: 0.45 }))],
+    colliders: [...colliders.filter(dry), ...APPLE_TREES.map((t) => ({ x: t.x, z: t.z, radius: 0.45 })), ...RIVER_COLLIDERS],
   };
 })();
