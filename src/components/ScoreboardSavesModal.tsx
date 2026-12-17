@@ -77,7 +77,14 @@ export function ScoreboardSavesModal({
       } else if (msg.includes('popup-blocked')) {
         setAuthError('Your browser blocked the Google sign-in popup. Please allow popups for this site.');
       } else {
-        setAuthError(msg.includes('not available') ? 'Sign-in works on the public game at bunnyburrowgame.web.app. Here, your progress saves in this browser.' : 'Could not complete Google sign-in right now. Please try again.');
+        setAuthError(msg.includes('not available') ? 'Sign-in works on the public game at bunnyburrowgame.web.app. Here, your progress saves in this browser.' : (() => {
+              const code = (msg.match(/auth\/[a-z-]+/) ?? [''])[0];
+              if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found')
+                return 'Google sign-in is not switched on for this game yet (' + code + ').';
+              if (code === 'auth/unauthorized-domain')
+                return 'This web address is not on the allowed list for Google sign-in (' + code + ').';
+              return 'Could not complete Google sign-in right now. Please try again.' + (code ? ' (' + code + ')' : '');
+            })());
       }
     } finally {
       setBusyAction(false);
