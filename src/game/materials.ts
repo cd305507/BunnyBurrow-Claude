@@ -320,49 +320,69 @@ export function createProceduralMaterials(
   );
   textures.push(stoneTex);
 
-  // Rich 512px seamless painted countryside turf & clover detail map
+  // Soft painted turf: short grass strokes, little clover leaves and gentle mottling,
+  // so the ground between clumps reads as short grass rather than flat paint.
   const grassTurfMap = makeCanvasTexture(
-    512,
+    1024,
     (ctx, s) => {
-      // Pale base so the per-region vertex tints still lead; thousands of fine
-      // blade strokes and sunlit flecks give the turf a hand-painted, lush feel.
       let seed = 11;
       const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-      ctx.fillStyle = '#dcebc8';
+      const wrap = (fn: (ox: number, oy: number) => void) => {
+        for (const ox of [-s, 0, s]) for (const oy of [-s, 0, s]) fn(ox, oy);
+      };
+      // tones stay light so the per-region vertex colours lead; slightly darker than before
+      // so the ground matches the shaded base of the blades growing out of it
+      ctx.fillStyle = '#c3dcaa';
       ctx.fillRect(0, 0, s, s);
-      for (let i = 0; i < 260; i++) {
-        const x = rnd() * s, y = rnd() * s, rad = 14 + rnd() * 40;
-        const grad = ctx.createRadialGradient(x, y, 2, x, y, rad);
-        grad.addColorStop(0, i % 2 ? 'rgba(160, 200, 128, 0.32)' : 'rgba(248, 250, 222, 0.26)');
-        grad.addColorStop(1, 'rgba(220, 235, 200, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(x, y, rad, 0, Math.PI * 2);
-        ctx.fill();
+      // large soft mottling
+      for (let i = 0; i < 420; i++) {
+        const x = rnd() * s, y = rnd() * s, rad = 18 + rnd() * 70;
+        const tone = rnd();
+        const c = tone < 0.4 ? 'rgba(150,192,118,0.30)' : tone < 0.75 ? 'rgba(226,240,196,0.26)' : 'rgba(176,204,110,0.26)';
+        wrap((ox, oy) => {
+          const grad = ctx.createRadialGradient(x + ox, y + oy, 2, x + ox, y + oy, rad);
+          grad.addColorStop(0, c);
+          grad.addColorStop(1, 'rgba(200,225,180,0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(x + ox, y + oy, rad, 0, Math.PI * 2);
+          ctx.fill();
+        });
       }
-      const cols = ['rgba(120,168,90,0.55)', 'rgba(146,190,108,0.5)', 'rgba(176,212,128,0.45)', 'rgba(236,246,200,0.5)', 'rgba(104,150,80,0.5)', 'rgba(214,228,150,0.45)'];
+      // dense short, slightly curved grass strokes (darker roots, lighter tips)
+      const cols = ['rgba(104,152,82,0.55)', 'rgba(128,176,96,0.5)', 'rgba(150,196,108,0.5)', 'rgba(186,218,136,0.45)', 'rgba(222,238,176,0.42)', 'rgba(92,138,74,0.45)'];
       ctx.lineCap = 'round';
-      for (let i = 0; i < 9000; i++) {
-        const x = rnd() * s, y = rnd() * s, l = 3 + rnd() * 7, t = (rnd() - 0.5) * 1.1;
+      for (let i = 0; i < 52000; i++) {
+        const x = rnd() * s, y = rnd() * s, l = 3 + rnd() * 6, t = (rnd() - 0.5) * 1.3;
         ctx.strokeStyle = cols[(rnd() * cols.length) | 0];
-        ctx.lineWidth = 0.8 + rnd() * 1.3;
+        ctx.lineWidth = 1 + rnd() * 1.4;
         ctx.beginPath();
         ctx.moveTo(x, y);
-        ctx.lineTo(x + Math.sin(t) * l, y - Math.cos(t) * l);
+        ctx.quadraticCurveTo(x + Math.sin(t) * l * 0.4, y - l * 0.6, x + Math.sin(t) * l, y - Math.cos(t) * l);
         ctx.stroke();
       }
-      for (let i = 0; i < 90; i++) {
-        const cx = rnd() * s, cy = rnd() * s;
-        ctx.fillStyle = 'rgba(110, 160, 86, 0.38)';
+      // little three-leaf clovers
+      for (let i = 0; i < 520; i++) {
+        const cx = rnd() * s, cy = rnd() * s, sz = 3 + rnd() * 2.6, rot = rnd() * 6.28;
+        ctx.fillStyle = rnd() < 0.5 ? 'rgba(88,150,76,0.6)' : 'rgba(116,176,90,0.55)';
         for (let l = 0; l < 3; l++) {
-          const ang = (l * Math.PI * 2) / 3 + i;
+          const ang = rot + (l * Math.PI * 2) / 3;
           ctx.beginPath();
-          ctx.arc(cx + Math.cos(ang) * 4, cy + Math.sin(ang) * 4, 3.2, 0, Math.PI * 2);
+          ctx.ellipse(cx + Math.cos(ang) * sz, cy + Math.sin(ang) * sz, sz, sz * 0.82, ang, 0, Math.PI * 2);
           ctx.fill();
         }
+        ctx.fillStyle = 'rgba(230,244,200,0.35)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, sz * 0.35, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // sunlit flecks
+      for (let i = 0; i < 2600; i++) {
+        ctx.fillStyle = rnd() < 0.7 ? 'rgba(236,246,206,0.5)' : 'rgba(120,164,92,0.45)';
+        ctx.fillRect(rnd() * s, rnd() * s, 1.5, 1.5);
       }
     },
-    38,
+    34,
     maxAnisotropy,
   );
   textures.push(grassTurfMap);

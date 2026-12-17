@@ -52,6 +52,8 @@ export interface WorldEnvironment {
   setCompletedQuests: (completedQuests: string[]) => void;
   updateShaderUniforms: (camPos: THREE.Vector3, playerPos: THREE.Vector3, time: number) => void;
   setGrassSway: (enabled: boolean) => void;
+  /** Light / Balanced / Best grass density */
+  setGrassQuality: (q: 'light' | 'balanced' | 'best') => void;
   update: (
     time: number,
     dt: number,
@@ -95,6 +97,43 @@ interface ChimneySmokePuff {
 
 // Smooth, gently lumpy organic blob (foliage puffs, bushes, rocks): welded vertices
 // so normals are smooth, with soft noise so repeated puffs never look identical.
+// ---------------------------------------------------------------------------
+// Smooth value noise shared by the grass blades and the ground under them, so
+// lush/thin patches and warm/cool/clover tints line up between the two.
+// ---------------------------------------------------------------------------
+function hash2(ix: number, iz: number, seed: number) {
+  let h = (ix * 374761393 + iz * 668265263 + seed * 2147483647) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+function valueNoise(x: number, z: number, seed: number) {
+  const ix = Math.floor(x), iz = Math.floor(z);
+  const fx = x - ix, fz = z - iz;
+  const u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+  const a = hash2(ix, iz, seed), b = hash2(ix + 1, iz, seed), c = hash2(ix, iz + 1, seed), d = hash2(ix + 1, iz + 1, seed);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function fbm2(x: number, z: number, seed: number) {
+  return valueNoise(x, z, seed) * 0.6 + valueNoise(x * 2.03, z * 2.03, seed + 7) * 0.28 + valueNoise(x * 4.1, z * 4.1, seed + 13) * 0.12;
+}
+/** 0.25 (thin) … 1 (thick lush patch) */
+export function grassDensityAt(x: number, z: number) {
+  const n = fbm2(x * 0.055 + 13.1, z * 0.055 - 7.7, 3);
+  return Math.min(1, Math.max(0.3, 0.34 + n * 0.95));
+}
+const _warm = new THREE.Color('#a9c94a');
+const _cool = new THREE.Color('#4f9d72');
+const _clover = new THREE.Color('#3daa45');
+/** Gently shifts a grass colour toward warm, cool or clover-green depending on the patch. */
+export function tintGrassPatch(c: THREE.Color, x: number, z: number, strength = 1) {
+  const n = fbm2(x * 0.04 - 31.0, z * 0.04 + 17.0, 11);
+  if (n > 0.58) c.lerp(_warm, Math.min(0.32, (n - 0.58) * 1.3) * strength);
+  else if (n < 0.38) c.lerp(_cool, Math.min(0.3, (0.38 - n) * 1.3) * strength);
+  const cl = valueNoise(x * 0.13 + 50.0, z * 0.13 - 20.0, 29);
+  if (cl > 0.78) c.lerp(_clover, Math.min(0.35, (cl - 0.78) * 2.2) * strength);
+  return c;
+}
+
 function organicBlob(radius: number, detail = 4, amp = 0.1, seed = 1): THREE.BufferGeometry {
   let g: THREE.BufferGeometry = new THREE.IcosahedronGeometry(radius, detail);
   g.deleteAttribute('normal');
@@ -392,6 +431,7 @@ export function buildWorldEnvironment(
     } else {
       tmpColor.copy(grassVillage);
     }
+    if (region !== 'ridge') tintGrassPatch(tmpColor, x, z, region === 'woods' ? 0.5 : 1);
     tmpColor.offsetHSL(wave * 0.12, 0.02, wave * 0.32);
 
     if (streamDepth > 0.04) {
@@ -4745,104 +4785,183 @@ export function buildWorldEnvironment(
   }
 
   // ---------------------------------------------------------------------------
-  // 7. Wind-Swaying Grass Tufts + Real Multi-Petal Daisies & Buttercups
+  // 7. Lush clumped grass (instanced) + flower clusters tucked into clumps
   // ---------------------------------------------------------------------------
-  // A soft tuft of curved, tapered blades with a dark-base-to-sunlit-tip gradient
-  const grassBladeGeo = (() => {
+  type GrassQ = 'light' | 'balanced' | 'best';
+  const GRASS_Q: Record<GrassQ, { radius: number; cell: number; blades: number; farFrac: number }> = {
+    light: { radius: 22, cell: 0.54, blades: 11, farFrac: 0.28 },
+    balanced: { radius: 30, cell: 0.42, blades: 20, farFrac: 0.75 },
+    best: { radius: 40, cell: 0.38, blades: 24, farFrac: 1 },
+  };
+  let grassQ: GrassQ = lowPower ? 'light' : 'balanced';
+
+  /** One clump: blades sprouting from a small root, leaning outward, gently curved, round-tipped. */
+  const makeClumpGeo = (blades: number, seed: number) => {
+    let sd = seed;
+    const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
     const pos: number[] = [];
-    const col: number[] = [];
     const nor: number[] = [];
+    const col: number[] = [];
+    const uvs: number[] = [];
     const idx: number[] = [];
-    const segN = 4;
-    const bladeCount = 4;
-    for (let b = 0; b < bladeCount; b++) {
-      const ang = b * 1.57 + (b % 2) * 0.4;
-      const ca = Math.cos(ang);
-      const sa = Math.sin(ang);
-      const ox = Math.cos(b * 2.4) * 0.05;
-      const oz = Math.sin(b * 2.4) * 0.05;
-      const hgt = 0.44 * (0.78 + (b % 3) * 0.14);
-      const lean = 0.12 + (b % 2) * 0.06;
+    const SEG = 4;
+    for (let b = 0; b < blades; b++) {
+      const ang = (b / blades) * Math.PI * 2 + rnd() * 0.9;
+      const rootR = Math.sqrt(rnd()) * 0.12;
+      const ox = Math.cos(ang) * rootR, oz = Math.sin(ang) * rootR;
+      // mostly short blades, a few longer ones in every clump
+      const hRoll = rnd();
+      const h = 0.075 + (hRoll < 0.7 ? rnd() * 0.04 : 0.04 + rnd() * 0.06);
+      const lean = 0.05 + rnd() * 0.22; // gentle outward lean
+      const curl = 0.015 + rnd() * 0.035;
+      const w0 = 0.012 + rnd() * 0.007;
+      const face = ang + Math.PI / 2 + (rnd() - 0.5) * 0.8; // blade faces roughly tangential
+      const fx = Math.cos(face), fz = Math.sin(face);
+      const dx = Math.cos(ang), dz = Math.sin(ang);
+      const bright = 0.92 + rnd() * 0.16;
       const start = pos.length / 3;
-      for (let k = 0; k <= segN; k++) {
-        const t = k / segN;
-        const w = 0.05 * (1 - t * 0.88);
-        const bend = t * t * lean;
-        for (const side of [-1, 1]) {
-          const lx = side * w;
-          pos.push(ox + lx * ca + bend * sa, t * hgt, oz - lx * sa + bend * ca);
-          nor.push(0, 1, 0);
-          const g = 0.55 + Math.pow(t, 0.8) * 0.7;
-          col.push(g * 0.97, g, g * 0.9);
+      // width profile ends in a soft rounded tip
+      const widths = [1, 0.97, 0.88, 0.7, 0.0];
+      const ts = [0, 0.34, 0.66, 0.9, 1];
+      for (let k = 0; k <= SEG; k++) {
+        const t = ts[k];
+        const out = Math.sin(lean) * h * t + curl * t * t; // outward + curling over
+        const y = Math.cos(lean * 0.6) * h * t - curl * 0.4 * t * t * t;
+        const cx = ox + dx * out, cz = oz + dz * out;
+        const w = w0 * widths[k];
+        const sides = k === SEG ? [0] : [-1, 1];
+        for (const sgn of sides) {
+          pos.push(cx + fx * w * sgn, y, cz + fz * w * sgn);
+          // soft, mostly-up normals give the plush animated-film look
+          const nx = dx * 0.35, nz = dz * 0.35;
+          const nl = Math.hypot(nx, 0.94, nz);
+          nor.push(nx / nl, 0.94 / nl, nz / nl);
+          const g = (0.64 + Math.pow(t, 0.85) * 0.42) * bright;
+          const yellow = t * t * 0.18;
+          col.push(g * (1 + yellow * 0.35), g, g * (1 - yellow));
+          uvs.push(sgn * 0.5 + 0.5, t);
         }
       }
-      for (let k = 0; k < segN; k++) {
-        const a0 = start + k * 2;
-        idx.push(a0, a0 + 1, a0 + 2, a0 + 1, a0 + 3, a0 + 2);
+      // two verts per ring except the tip (single vert)
+      for (let k = 0; k < SEG - 1; k++) {
+        const a = start + k * 2;
+        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
       }
+      const last = start + (SEG - 1) * 2;
+      idx.push(last, last + 1, last + 2);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     g.setIndex(idx);
-    return trackGeo(g);
-  })();
-  const grassBladeMat = trackMat(
-    new THREE.MeshStandardMaterial({ roughness: 0.86, metalness: 0, vertexColors: true, side: THREE.DoubleSide }),
-  );
-  applyPlantBend(grassBladeMat, 0.44, 0.12);
-  const maxGrass = 5200;
-  const grassInst = new THREE.InstancedMesh(grassBladeGeo, grassBladeMat, maxGrass);
-  let gPlaced = 0;
-  for (let i = 0; i < 11000 && gPlaced < maxGrass; i++) {
-    const gx = Math.sin(i * 41.37 + 0.5) * 124;
-    const gz = Math.cos(i * 93.19 + 1.1) * 124;
-    if (getPathFactor(gx, gz) > 0.22 || getStreamDepth(gx, gz) > 0.05) continue;
-    const gy = getTerrainHeight(gx, gz);
-    dummy.position.set(gx, gy - 0.02, gz);
-    dummy.rotation.set(0, (i % 11) * 0.57, 0);
-    dummy.scale.set(0.9 + (i % 3) * 0.2, 0.78 + (i % 5) * 0.18, 0.9 + (i % 3) * 0.2);
-    dummy.updateMatrix();
-    grassInst.setMatrixAt(gPlaced, dummy.matrix);
-    const reg = getRegionAt(gx, gz).id;
-    cTmp.setHex(
-      reg === 'woods'
-        ? 0x3b6e44
-        : reg === 'meadows'
-          ? 0x79cb4f
-          : reg === 'orchard'
-            ? 0x72c863
-            : reg === 'ridge'
-              ? 0x5ea67a
-              : 0x67b654,
-    );
-    cTmp.offsetHSL(0, 0, ((i % 5) - 2) * 0.03);
-    grassInst.setColorAt(gPlaced, cTmp);
-    gPlaced++;
-  }
-  grassInst.count = gPlaced;
-  grassInst.instanceMatrix.needsUpdate = true;
-  if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
-  grassInst.computeBoundingSphere();
-  grassInst.receiveShadow = true;
-  group.add(grassInst);
-
-  // Lush near-field grass carpet around the bunny, grown in small 8 m patches.
-  // A couple of patches are built per frame (no hitches), far ones are recycled,
-  // and each patch is frustum-culled so only what the camera sees is drawn.
-  const nearGrassRadius = lowPower ? 24 : 32;
-  const nearCell = lowPower ? 0.58 : 0.46;
-  const CHUNK = 8;
-  const perChunkMax = Math.ceil((CHUNK / nearCell) ** 2) + 4;
-  const nearGrassGroup = new THREE.Group();
-  group.add(nearGrassGroup);
-  const nearDummy = new THREE.Object3D();
-  const nearCol = new THREE.Color();
-  const cellHash = (ix: number, iz: number, k: number) => {
-    const v = Math.sin(ix * 127.1 + iz * 311.7 + k * 74.7) * 43758.5453;
-    return v - Math.floor(v);
+    g.computeBoundingSphere();
+    return g;
   };
+
+  // Wind (rolling waves across the field), bunny push with spring-back, base shading & distance fade
+  const uBendTrail = { value: new THREE.Vector4(0, -100, 0, 0) };
+  const uGrassFade = { value: new THREE.Vector2(16, 30) };
+  const applyGrassShader = (mat: THREE.MeshStandardMaterial, fade: boolean) => {
+    if (fade) mat.defines = { ...(mat.defines ?? {}), GRASS_FADE: '' };
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = uTime;
+      shader.uniforms.uWind = uWind;
+      shader.uniforms.uBendPos = uBendPos;
+      shader.uniforms.uBendTrail = uBendTrail;
+      shader.uniforms.uGrassCenter = uPlayerPos;
+      shader.uniforms.uGrassFade = uGrassFade;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          uniform float uTime; uniform float uWind; uniform vec4 uBendPos; uniform vec4 uBendTrail;
+          uniform vec3 uGrassCenter; uniform vec2 uGrassFade;
+          varying float vGrassH;`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          float hF = uv.y;
+          vGrassH = hF;
+          vec3 instPos = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+          float rnd = fract(sin(dot(instPos.xz, vec2(12.9898, 78.233))) * 43758.5453);
+          #ifdef GRASS_FADE
+            float gDist = length(instPos.xz - uGrassCenter.xz);
+            float span = uGrassFade.y - uGrassFade.x;
+            float fadeK = 1.0 - smoothstep(uGrassFade.x, uGrassFade.y, gDist + (rnd - 0.5) * span * 0.9);
+            transformed *= fadeK;
+          #endif
+          float tipW = hF * hF;
+          // slow waves rolling across the whole field + a little per-clump flutter
+          vec2 windDir = vec2(0.83, 0.56);
+          float roll = sin(dot(instPos.xz, vec2(0.13, 0.09)) - uTime * 1.15) * 0.5 + 0.5;
+          float roll2 = sin(dot(instPos.xz, vec2(-0.05, 0.11)) - uTime * 0.6) * 0.5 + 0.5;
+          float flutter = sin(uTime * 3.3 + rnd * 6.283 + position.x * 31.0 + position.z * 23.0);
+          vec3 wOff = vec3(windDir.x, 0.0, windDir.y) * (0.012 + roll * 0.045 + roll2 * 0.02 + flutter * 0.006) * tipW * uWind;
+          // bunny pushes blades away, then they spring back with a little wobble
+          vec2 toB = instPos.xz - uBendPos.xz;
+          float bd = length(toB);
+          float yd = abs(instPos.y - uBendPos.y);
+          float pushNow = smoothstep(1.35, 0.15, bd) * smoothstep(1.4, 0.2, yd) * uBendPos.w;
+          vec2 bdir = bd > 0.001 ? toB / bd : vec2(1.0, 0.0);
+          vec2 toT = instPos.xz - uBendTrail.xz;
+          float pushOld = smoothstep(1.35, 0.15, length(toT)) * uBendTrail.w;
+          float spring = max(0.0, pushOld - pushNow) * sin(uTime * 13.0 + rnd * 6.283) * 0.35;
+          float bendAmt = (pushNow * 0.2 + spring * 0.06) * tipW * 1.8;
+          wOff.xz += bdir * bendAmt;
+          transformed.y -= pushNow * 0.07 * hF;
+          // world-space offset -> clump-local space (instances are rotated & scaled)
+          mat3 gIm = mat3(instanceMatrix);
+          transformed.x += dot(gIm[0], wOff) / max(1e-4, dot(gIm[0], gIm[0]));
+          transformed.z += dot(gIm[2], wOff) / max(1e-4, dot(gIm[2], gIm[2]));`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vGrassH;')
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          // soft ambient occlusion at the base so clumps read full and grow out of the ground
+          diffuseColor.rgb *= mix(0.62, 1.0, smoothstep(0.0, 0.45, vGrassH));`,
+        );
+    };
+  };
+  const grassNearMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, vertexColors: true, side: THREE.DoubleSide }));
+  applyGrassShader(grassNearMat, true);
+  const grassFarMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, vertexColors: true, side: THREE.DoubleSide }));
+  applyGrassShader(grassFarMat, false);
+
+  let clumpGeo = trackGeo(makeClumpGeo(GRASS_Q[grassQ].blades, 1234));
+  // distant clumps are only a few pixels tall, so they get fewer blades
+  const farClumpGeo = trackGeo(makeClumpGeo(lowPower ? 7 : 10, 777));
+
+  // tall accent tufts grow around trees, rocks, fences/buildings and along the stream
+  const ACC = 6;
+  const accentGrid = new Map<string, StaticColliderLite[]>();
+  type StaticColliderLite = { x: number; z: number; r: number };
+  for (const c of WORLD_LAYOUT.colliders) {
+    const k = `${Math.floor(c.x / ACC)},${Math.floor(c.z / ACC)}`;
+    let arr = accentGrid.get(k);
+    if (!arr) accentGrid.set(k, (arr = []));
+    arr.push({ x: c.x, z: c.z, r: c.radius });
+  }
+  /** 0 = open lawn … 1 = right at the foot of a tree/rock/fence; -1 = inside an obstacle */
+  const accentAt = (x: number, z: number) => {
+    const cx = Math.floor(x / ACC), cz = Math.floor(z / ACC);
+    let best = 0;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const arr = accentGrid.get(`${cx + i},${cz + j}`);
+      if (!arr) continue;
+      for (const c of arr) {
+        const d = Math.hypot(x - c.x, z - c.z) - c.r;
+        if (d < -0.15) return -1;
+        if (d < 1.6) best = Math.max(best, 1 - Math.max(0, d) / 1.6);
+      }
+    }
+    return best;
+  };
+
   const regionGrassHex: Record<string, number> = {
     woods: 0x3f7448,
     meadows: 0x86cc52,
@@ -4850,35 +4969,89 @@ export function buildWorldEnvironment(
     ridge: 0x66a882,
     village: 0x72bc58,
   };
-  const liveChunks = new Map<string, THREE.InstancedMesh>();
-  const chunkPool: THREE.InstancedMesh[] = [];
-  const fillChunk = (mesh: THREE.InstancedMesh, cx: number, cz: number) => {
+  const grassCol = new THREE.Color();
+  const grassDummy = new THREE.Object3D();
+  const cellHash = (ix: number, iz: number, k: number) => {
+    const v = Math.sin(ix * 127.1 + iz * 311.7 + k * 74.7) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  /** Places one clump; returns false where grass should not grow. */
+  const placeClump = (gx: number, gz: number, r1: number, r2: number, r3: number, out: THREE.Object3D, color: THREE.Color, farMode = false) => {
+    const pf = getPathFactor(gx, gz);
+    if (pf > 0.2 || getStreamDepth(gx, gz) > 0.04) return false;
+    const dens = grassDensityAt(gx, gz) * (pf > 0.08 ? 1 - (pf - 0.08) / 0.12 : 1);
+    if (r1 > dens) return false;
+    const acc = accentAt(gx, gz);
+    if (acc < 0) return false;
+    const bank = getStreamDepth(gx + 1.3, gz) > 0 || getStreamDepth(gx - 1.3, gz) > 0 || getStreamDepth(gx, gz + 1.3) > 0 || getStreamDepth(gx, gz - 1.3) > 0;
+    // height mix: mostly short, some medium, tall accents near obstacles, the stream and in the lushest spots
+    let hs = 0.85 + r2 * 0.35;
+    if (r2 > 0.82) hs = 1.3 + (r2 - 0.82) * 2.0;
+    const tallBoost = Math.max(acc, bank ? 0.85 : 0, dens > 0.9 ? (dens - 0.9) * 5 : 0);
+    if (r3 < tallBoost * 0.75) hs = 2.0 + r3 * 1.6;
+    const wide = 1.15 + r3 * 0.4 + (farMode ? 0.5 : 0);
+    out.position.set(gx, getTerrainHeight(gx, gz) - 0.015, gz);
+    out.rotation.set(0, r2 * 37.7, 0);
+    out.scale.set(wide, hs, wide);
+    out.updateMatrix();
+    color.setHex(regionGrassHex[getRegionAt(gx, gz).id] ?? 0x72bc58);
+    tintGrassPatch(color, gx, gz);
+    color.offsetHSL((r3 - 0.5) * 0.025, 0, (r1 - 0.5) * 0.08);
+    return true;
+  };
+
+  // --- distant sparse clumps everywhere (cheap; no fade) ---
+  const farMax = 9000;
+  const farGrass = new THREE.InstancedMesh(farClumpGeo, grassFarMat, farMax);
+  {
     let n = 0;
-    const x0 = cx * CHUNK;
-    const z0 = cz * CHUNK;
-    const i0 = Math.floor(x0 / nearCell);
-    const i1 = Math.floor((x0 + CHUNK) / nearCell) - 1;
-    const k0 = Math.floor(z0 / nearCell);
-    const k1 = Math.floor((z0 + CHUNK) / nearCell) - 1;
+    for (let i = 0; i < 40000 && n < farMax; i++) {
+      const gx = (hash2(i, 1, 91) - 0.5) * 248;
+      const gz = (hash2(i, 2, 91) - 0.5) * 248;
+      if (!placeClump(gx, gz, hash2(i, 3, 91), hash2(i, 4, 91), hash2(i, 5, 91), grassDummy, grassCol, true)) continue;
+      farGrass.setMatrixAt(n, grassDummy.matrix);
+      farGrass.setColorAt(n, grassCol);
+      n++;
+    }
+    farGrass.userData.placed = n;
+    farGrass.count = Math.floor(n * GRASS_Q[grassQ].farFrac);
+    farGrass.instanceMatrix.needsUpdate = true;
+    if (farGrass.instanceColor) farGrass.instanceColor.needsUpdate = true;
+    farGrass.computeBoundingSphere();
+    farGrass.receiveShadow = true;
+    group.add(farGrass);
+  }
+
+  // --- dense near-field grass in 12 m patches around the bunny, recycled as you move ---
+  const CHUNK = 12;
+  const nearGrassGroup = new THREE.Group();
+  group.add(nearGrassGroup);
+  const liveChunks = new Map<string, THREE.InstancedMesh>();
+  let chunkPool: THREE.InstancedMesh[] = [];
+  const perChunkMax = () => Math.ceil((CHUNK / GRASS_Q[grassQ].cell) ** 2) + 8;
+  const fillChunk = (mesh: THREE.InstancedMesh, cx: number, cz: number) => {
+    const cell = GRASS_Q[grassQ].cell;
+    const x0 = cx * CHUNK, z0 = cz * CHUNK;
+    const i0 = Math.floor(x0 / cell), i1 = Math.floor((x0 + CHUNK) / cell) - 1;
+    const k0 = Math.floor(z0 / cell), k1 = Math.floor((z0 + CHUNK) / cell) - 1;
+    const placed: Array<{ m: THREE.Matrix4; c: THREE.Color; key: number }> = [];
     for (let ix = i0; ix <= i1; ix++) {
       for (let iz = k0; iz <= k1; iz++) {
-        if (n >= perChunkMax) break;
-        const gx = (ix + cellHash(ix, iz, 1)) * nearCell;
-        const gz = (iz + cellHash(ix, iz, 2)) * nearCell;
-        if (getPathFactor(gx, gz) > 0.2 || getStreamDepth(gx, gz) > 0.04) continue;
-        const nearBank = getStreamDepth(gx + 1.4, gz) > 0 || getStreamDepth(gx - 1.4, gz) > 0;
-        const sc = (0.4 + cellHash(ix, iz, 4) * 0.42) * (nearBank ? 1.4 : 1);
-        nearDummy.position.set(gx, getTerrainHeight(gx, gz) - 0.02, gz);
-        nearDummy.rotation.set((cellHash(ix, iz, 5) - 0.5) * 0.2, cellHash(ix, iz, 6) * 6.283, 0);
-        nearDummy.scale.set(sc, sc * (0.8 + cellHash(ix, iz, 7) * 0.45), sc);
-        nearDummy.updateMatrix();
-        mesh.setMatrixAt(n, nearDummy.matrix);
-        nearCol.setHex(regionGrassHex[getRegionAt(gx, gz).id] ?? 0x72bc58);
-        nearCol.offsetHSL((cellHash(ix, iz, 8) - 0.5) * 0.03, 0, (cellHash(ix, iz, 9) - 0.5) * 0.1);
-        mesh.setColorAt(n, nearCol);
-        n++;
+        const gx = (ix + cellHash(ix, iz, 1)) * cell;
+        const gz = (iz + cellHash(ix, iz, 2)) * cell;
+        if (!placeClump(gx, gz, cellHash(ix, iz, 3), cellHash(ix, iz, 4), cellHash(ix, iz, 5), grassDummy, grassCol)) continue;
+        placed.push({ m: grassDummy.matrix.clone(), c: grassCol.clone(), key: cellHash(ix, iz, 9) });
       }
     }
+    // random order so drawing only the first N thins the patch evenly (distance LOD)
+    placed.sort((a, b) => a.key - b.key);
+    const n = Math.min(placed.length, mesh.instanceMatrix.count);
+    for (let i = 0; i < n; i++) {
+      mesh.setMatrixAt(i, placed[i].m);
+      mesh.setColorAt(i, placed[i].c);
+    }
+    mesh.userData.full = n;
+    mesh.userData.center = [x0 + CHUNK / 2, z0 + CHUNK / 2];
     mesh.count = n;
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -4889,22 +5062,25 @@ export function buildWorldEnvironment(
     const outside = Math.abs(px) > WORLD_MESH_SIZE / 2 - 2 || Math.abs(pz) > WORLD_MESH_SIZE / 2 - 2;
     nearGrassGroup.visible = !outside;
     if (outside) return;
-    const reach = nearGrassRadius + CHUNK * 0.71;
-    // recycle patches that drifted out of range
+    const R = GRASS_Q[grassQ].radius;
+    const reach = R + CHUNK * 0.71;
     liveChunks.forEach((mesh, key) => {
-      const [cx, cz] = key.split(',').map(Number);
-      if (Math.hypot((cx + 0.5) * CHUNK - px, (cz + 0.5) * CHUNK - pz) > reach + CHUNK) {
+      const [ccx, ccz] = mesh.userData.center as [number, number];
+      const d = Math.hypot(ccx - px, ccz - pz);
+      if (d > reach + CHUNK) {
         mesh.visible = false;
         chunkPool.push(mesh);
         liveChunks.delete(key);
+        return;
       }
+      // dense up close, thinner toward the edge (the shader fades the last stretch smoothly)
+      const full = mesh.userData.full as number;
+      const lod = d < R * 0.5 ? 1 : d < R * 0.8 ? 0.7 : 0.45;
+      mesh.count = Math.max(0, Math.round(full * lod));
     });
-    // build the closest missing patches, two per frame
     const need: Array<[number, number, number]> = [];
-    const c0x = Math.floor((px - reach) / CHUNK);
-    const c1x = Math.floor((px + reach) / CHUNK);
-    const c0z = Math.floor((pz - reach) / CHUNK);
-    const c1z = Math.floor((pz + reach) / CHUNK);
+    const c0x = Math.floor((px - reach) / CHUNK), c1x = Math.floor((px + reach) / CHUNK);
+    const c0z = Math.floor((pz - reach) / CHUNK), c1z = Math.floor((pz + reach) / CHUNK);
     for (let cx = c0x; cx <= c1x; cx++) {
       for (let cz = c0z; cz <= c1z; cz++) {
         const d = Math.hypot((cx + 0.5) * CHUNK - px, (cz + 0.5) * CHUNK - pz);
@@ -4913,11 +5089,11 @@ export function buildWorldEnvironment(
     }
     if (!need.length) return;
     need.sort((p, q) => p[0] - q[0]);
-    for (let i = 0; i < Math.min(2, need.length); i++) {
+    for (let i = 0; i < Math.min(lowPower ? 1 : 2, need.length); i++) {
       const [, cx, cz] = need[i];
       let mesh = chunkPool.pop();
       if (!mesh) {
-        mesh = new THREE.InstancedMesh(grassBladeGeo, grassBladeMat, perChunkMax);
+        mesh = new THREE.InstancedMesh(clumpGeo, grassNearMat, perChunkMax());
         mesh.receiveShadow = true;
         nearGrassGroup.add(mesh);
       }
@@ -4925,6 +5101,22 @@ export function buildWorldEnvironment(
       liveChunks.set(`${cx},${cz}`, mesh);
     }
   };
+  const setGrassQuality = (q: GrassQ) => {
+    if (!GRASS_Q[q] || q === grassQ) return;
+    grassQ = q;
+    // drop every patch; they regrow at the new density over the next few frames
+    liveChunks.forEach((m) => { nearGrassGroup.remove(m); m.dispose(); });
+    chunkPool.forEach((m) => { nearGrassGroup.remove(m); m.dispose(); });
+    liveChunks.clear();
+    chunkPool = [];
+    clumpGeo.dispose();
+    clumpGeo = trackGeo(makeClumpGeo(GRASS_Q[q].blades, 1234));
+    const R = GRASS_Q[q].radius;
+    uGrassFade.value.set(R * 0.62, R);
+    farGrass.count = Math.floor((farGrass.userData.placed as number) * GRASS_Q[q].farFrac);
+  };
+  uGrassFade.value.set(GRASS_Q[grassQ].radius * 0.62, GRASS_Q[grassQ].radius);
+
   const petalParts: THREE.BufferGeometry[] = [];
   for (let p = 0; p < 6; p++) {
     const a = (p / 6) * Math.PI * 2;
@@ -4983,29 +5175,57 @@ export function buildWorldEnvironment(
   const buttercupsInst = new THREE.InstancedMesh(buttercupGeo, buttercupMat, buttercupCount);
   const buttercupStemsInst = new THREE.InstancedMesh(flowerStemGeo, flowerStemMat, buttercupCount);
 
+  // flowers grow in little clusters tucked inside grass clumps
+  const flowerClumpMax = 900;
+  const flowerClumps = new THREE.InstancedMesh(farClumpGeo, grassFarMat, flowerClumpMax);
+  let fcPlaced = 0;
   let dPlaced = 0;
   let bPlaced = 0;
-  for (let i = 0; i < 7000 && (dPlaced < daisyCount || bPlaced < buttercupCount); i++) {
-    const fx = Math.sin(i * 12.9898) * 116;
-    const fz = Math.cos(i * 78.233) * 116;
-    if (getPathFactor(fx, fz) > 0.3 || getStreamDepth(fx, fz) > 0.05) continue;
-    const fy = getTerrainHeight(fx, fz);
-    dummy.position.set(fx, fy, fz);
-    dummy.rotation.set(((i % 5) - 2) * 0.05, (i % 7) * 0.9, ((i % 3) - 1) * 0.05);
-    dummy.scale.setScalar(0.82 + (i % 5) * 0.14);
-    dummy.updateMatrix();
-
-    if (i % 2 === 0 && dPlaced < daisyCount) {
-      daisyPetalsInst.setMatrixAt(dPlaced, dummy.matrix);
-      daisyCentersInst.setMatrixAt(dPlaced, dummy.matrix);
-      daisyStemsInst.setMatrixAt(dPlaced, dummy.matrix);
-      dPlaced++;
-    } else if (bPlaced < buttercupCount) {
-      buttercupsInst.setMatrixAt(bPlaced, dummy.matrix);
-      buttercupStemsInst.setMatrixAt(bPlaced, dummy.matrix);
-      bPlaced++;
+  for (let i = 0; i < 9000 && fcPlaced < flowerClumpMax && (dPlaced < daisyCount || bPlaced < buttercupCount); i++) {
+    const cx = Math.sin(i * 12.9898) * 116;
+    const cz = Math.cos(i * 78.233) * 116;
+    if (getPathFactor(cx, cz) > 0.25 || getStreamDepth(cx, cz) > 0.05) continue;
+    if (grassDensityAt(cx, cz) < 0.45) continue; // flowers sit in the fuller patches
+    if (accentAt(cx, cz) < 0) continue;
+    // the clump the flowers grow out of
+    grassDummy.position.set(cx, getTerrainHeight(cx, cz) - 0.015, cz);
+    grassDummy.rotation.set(0, i * 1.7, 0);
+    grassDummy.scale.set(1.5, 1.35, 1.5);
+    grassDummy.updateMatrix();
+    flowerClumps.setMatrixAt(fcPlaced, grassDummy.matrix);
+    grassCol.setHex(regionGrassHex[getRegionAt(cx, cz).id] ?? 0x72bc58);
+    tintGrassPatch(grassCol, cx, cz);
+    flowerClumps.setColorAt(fcPlaced, grassCol);
+    fcPlaced++;
+    const daisy = i % 2 === 0;
+    const n = 2 + (i % 3);
+    for (let k = 0; k < n; k++) {
+      const a = k * 2.4 + i;
+      const r = 0.06 + (k % 2) * 0.1;
+      const fx = cx + Math.cos(a) * r;
+      const fz = cz + Math.sin(a) * r;
+      dummy.position.set(fx, getTerrainHeight(fx, fz), fz);
+      dummy.rotation.set(((k % 3) - 1) * 0.12, a, ((i % 3) - 1) * 0.08);
+      dummy.scale.setScalar(0.5 + ((i + k) % 4) * 0.07);
+      dummy.updateMatrix();
+      if (daisy && dPlaced < daisyCount) {
+        daisyPetalsInst.setMatrixAt(dPlaced, dummy.matrix);
+        daisyCentersInst.setMatrixAt(dPlaced, dummy.matrix);
+        daisyStemsInst.setMatrixAt(dPlaced, dummy.matrix);
+        dPlaced++;
+      } else if (!daisy && bPlaced < buttercupCount) {
+        buttercupsInst.setMatrixAt(bPlaced, dummy.matrix);
+        buttercupStemsInst.setMatrixAt(bPlaced, dummy.matrix);
+        bPlaced++;
+      }
     }
   }
+  flowerClumps.count = fcPlaced;
+  flowerClumps.instanceMatrix.needsUpdate = true;
+  if (flowerClumps.instanceColor) flowerClumps.instanceColor.needsUpdate = true;
+  flowerClumps.computeBoundingSphere();
+  flowerClumps.receiveShadow = true;
+  group.add(flowerClumps);
   daisyPetalsInst.count = dPlaced;
   daisyCentersInst.count = dPlaced;
   daisyStemsInst.count = dPlaced;
@@ -5518,6 +5738,12 @@ export function buildWorldEnvironment(
     uBendPos.value.z += (uPlayerPos.value.z - uBendPos.value.z) * bendFollow;
     const targetStrength = Math.min(1.25, 0.75 + playerSpeed * 0.08);
     uBendPos.value.w += (targetStrength - uBendPos.value.w) * (1 - Math.exp(-8 * dt));
+    // a slower trail of where the bunny was: blades it just left spring back with a wobble
+    const trailFollow = 1 - Math.exp(-3 * dt);
+    uBendTrail.value.x += (uBendPos.value.x - uBendTrail.value.x) * trailFollow;
+    uBendTrail.value.y += (uBendPos.value.y - uBendTrail.value.y) * trailFollow;
+    uBendTrail.value.z += (uBendPos.value.z - uBendTrail.value.z) * trailFollow;
+    uBendTrail.value.w += (uBendPos.value.w - uBendTrail.value.w) * trailFollow;
 
     // Animate waterfall flowing curtain & bubbling mist
     waterfallCurtainTex.offset.y = (time * 0.95) % 1;
@@ -5845,6 +6071,7 @@ export function buildWorldEnvironment(
     setGrassSway: (enabled: boolean) => {
       uWind.value = enabled ? 1 : 0;
     },
+    setGrassQuality,
     setBurrowPlaque: (on: boolean) => {
       plaque.visible = on;
     },

@@ -311,6 +311,19 @@ export function mountBunnyburrowEngine(
     composer.addPass(new OutputPass());
   }
   const glowOn = () => saveState.settings.glowEnabled !== false;
+  // read-only peek used by automated performance checks
+  (window as unknown as { __bbRenderInfo?: () => Promise<unknown> }).__bbRenderInfo = () =>
+    new Promise((resolve) => {
+      renderer.info.autoReset = false;
+      renderer.info.reset();
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          const r = { ...renderer.info.render };
+          renderer.info.autoReset = true;
+          resolve(r);
+        }),
+      );
+    });
   const renderFrame = () => {
     if (composer && glowOn()) composer.render();
     else renderer.render(scene, camera);
@@ -324,6 +337,7 @@ export function mountBunnyburrowEngine(
   const worldEnv = buildWorldEnvironment(materials, { lowPower: isLowPower });
   worldEnv.setCompletedQuests(saveState.completedQuests);
   worldEnv.setGrassSway(saveState.settings.swayingGrassEnabled !== false);
+  if (saveState.settings.grassQuality) worldEnv.setGrassQuality(saveState.settings.grassQuality);
   worldEnv.setBurrowPlaque?.(!!saveState.burrow?.rewardsClaimed.includes('rate_A'));
   scene.add(worldEnv.group);
 
@@ -4209,6 +4223,7 @@ export function mountBunnyburrowEngine(
       saveState.settings = { ...settings };
       bunnyAudio.updateSettings(settings);
       worldEnv.setGrassSway(settings.swayingGrassEnabled !== false);
+      worldEnv.setGrassQuality(settings.grassQuality ?? (isLowPower ? 'light' : 'balanced'));
       persistProgress(false);
     },
     setVirtualMove: (x, y, sprint = false) => {
