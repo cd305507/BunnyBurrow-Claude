@@ -188,7 +188,13 @@ export type VillageProjectId =
   | 'butterfly_garden'
   | 'wishing_fountain'
   | 'lantern_promenade'
-  | 'burrow_makeover';
+  | 'burrow_makeover'
+  | 'clock_tower'
+  | 'carrot_windmill'
+  | 'pond_gazebo'
+  | 'bandstand'
+  | 'greenhouse'
+  | 'treehouse';
 
 export interface BrigadeUpgrades {
   volley: number; // 0..5 faster fire rate

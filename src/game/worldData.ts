@@ -260,11 +260,11 @@ export interface BreakablePropDef {
 
 export const BREAKABLE_CRATES: BreakablePropDef[] = [
   // Cloverfield Village (spaced neatly along cottage/stall edges)
-  { id: 'crate_v1', kind: 'crate', x: 14.0, z: 3.4, rotY: 0.35, carrots: 3 },
-  { id: 'barrel_v2', kind: 'barrel', x: 14.9, z: 2.0, rotY: 0.1, carrots: 2 },
+  { id: 'crate_v1', kind: 'crate', x: 17.6, z: 6.2, rotY: 0.35, carrots: 3 },
+  { id: 'barrel_v2', kind: 'barrel', x: 18.2, z: 4.3, rotY: 0.1, carrots: 2 },
   { id: 'crate_v3', kind: 'crate', x: -14.8, z: -18.0, rotY: 0.65, carrots: 3 },
   { id: 'barrel_v4', kind: 'barrel', x: 22.8, z: -12.8, rotY: 0.2, carrots: 3 },
-  { id: 'crate_v5', kind: 'crate', x: -14.5, z: 7.4, rotY: -0.4, carrots: 2 },
+  { id: 'crate_v5', kind: 'crate', x: -16.0, z: 2.0, rotY: -0.4, carrots: 2 },
   // Buttercup Meadows (inner + outer farmstead)
   { id: 'crate_m1', kind: 'crate', x: 35.5, z: -2.0, rotY: 0.25, carrots: 3 },
   { id: 'barrel_m2', kind: 'barrel', x: 42.5, z: 12.0, rotY: 0.5, carrots: 3 },
@@ -494,10 +494,22 @@ export function getRegionAt(x: number, z: number): { id: RegionId; name: string 
   return { id: 'village', name: 'Cloverfield Village' };
 }
 
-export const ORDER_BOARD_POS = { x: 11.5, z: -12.5 };
+/** Oliver's Seed Shop / market stall (moved out a little so the square breathes). */
+export const SEED_STALL_X = 14.5;
+export const SEED_STALL_Z = 4.5;
+/** Open lawns for the newer Village Builder projects (kept clear of trees & paths). */
+export const PROJECT_SITES = {
+  clock_tower: { x: 3.5, z: -25.0, r: 3.5 },
+  carrot_windmill: { x: -28.0, z: 10.0, r: 4.5 },
+  pond_gazebo: { x: -4.5, z: 44.0, r: 4.0 },
+  bandstand: { x: 24.0, z: 10.5, r: 4.0 },
+  greenhouse: { x: -4.0, z: 26.0, r: 4.0 },
+  treehouse: { x: -27.0, z: -10.0, r: 4.5 },
+};
+export const ORDER_BOARD_POS = { x: 8.5, z: -18.0 };
 export const REGROW_BELL_POS = { x: -11.5, z: -13.0 };
 export const BRIGADE_POST_POS = { x: -11.0, z: 4.5 };
-export const CELEBRATION_CAKE_POS = { x: 0.0, z: -1.2 };
+export const CELEBRATION_CAKE_POS = { x: 5.0, z: -3.0 };
 export const RIDGE_CRYSTAL_ARCH_POS = { x: -62, z: 74 };
 export const MEADOW_BARN_POS = { x: 84, z: 36 };
 
@@ -606,9 +618,9 @@ export const LANDMARKS: LandmarkDef[] = [
 ];
 
 /** Burrow & Bough — Maple the Hedgehog's furniture shop (north-east of the square). */
-export const FURNITURE_SHOP_POS = { x: 13.5, z: 11.5 };
+export const FURNITURE_SHOP_POS = { x: 16.5, z: 13.5 };
 /** Where the player stands to shop (in front of Maple's counter). */
-export const FURNITURE_SHOP_FRONT = { x: 13.5 + Math.sin(-2.3) * 3.6, z: 11.5 + Math.cos(-2.3) * 3.6 };
+export const FURNITURE_SHOP_FRONT = { x: FURNITURE_SHOP_POS.x + Math.sin(-2.3) * 3.6, z: FURNITURE_SHOP_POS.z + Math.cos(-2.3) * 3.6 };
 
 export const BUILDINGS: BuildingPlacement[] = [
   {
@@ -673,8 +685,8 @@ export const BUILDINGS: BuildingPlacement[] = [
   {
     id: 'market_stall',
     kind: 'stall',
-    x: 11.5,
-    z: 2.0,
+    x: SEED_STALL_X,
+    z: SEED_STALL_Z,
     rotation: -Math.PI * 0.62,
     scale: 1,
   },
@@ -877,8 +889,8 @@ export const QUESTS: CountrysideQuestDef[] = [
     xpReward: 70,
     scoreReward: 220,
     cost: { carrots: 8 },
-    targetX: 9.5,
-    targetZ: 2.0,
+    targetX: SEED_STALL_X - 2,
+    targetZ: SEED_STALL_Z,
     landmarkId: 'village_square',
     completionMessage: 'The Cloverfield Market baskets are brimming with crisp carrots!',
   },
@@ -1781,8 +1793,7 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
       colliders.push({ x: b.x, z: b.z, radius: 2.8 * s });
     } else if (
       b.kind === 'order_board' ||
-      b.kind === 'regrow_bell' ||
-      b.kind === 'brigade_post'
+      b.kind === 'regrow_bell'
     ) {
       colliders.push({ x: b.x, z: b.z, radius: 0.95 });
     } else if (b.kind === 'furniture_shop') {
@@ -1817,6 +1828,7 @@ export const WORLD_LAYOUT: WorldLayout = (() => {
       if (Math.hypot(x - b.x, z - b.z) < minPad) return true;
     }
     if (Math.hypot(x - MEADOW_BARN_POS.x, z - MEADOW_BARN_POS.z) < minPad + 3.5) return true;
+    for (const site of Object.values(PROJECT_SITES)) if (Math.hypot(x - site.x, z - site.z) < site.r + minPad * 0.6) return true;
     if (Math.hypot(x - -10.8, z - 17.5) < minPad + 2.5) return true;
     return false;
   };

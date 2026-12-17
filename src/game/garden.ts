@@ -11,7 +11,7 @@ import {
 import { getTerrainHeight } from './worldData';
 
 export const GARDEN_CENTER = { x: -10.8, z: 17.5 };
-export const SEED_STALL_POS = { x: 11.5, z: 2.0 };
+export const SEED_STALL_POS = { x: 14.5, z: 4.5 };
 
 // 3 columns x 4 rows of raised garden patches arranged cleanly inside the fenced plot
 // Front 6 patches (0..5) start unlocked; row 3 (6..8) and row 4 (9..11) unlock for 150 carrots each.
@@ -50,6 +50,12 @@ export interface PatchGrowthStatus {
   isReady: boolean;
 }
 
+/** Greenhouse perk: crops grow faster (1 = normal). */
+let growthSpeed = 1;
+export function setGardenGrowthSpeed(v: number) {
+  growthSpeed = v > 0 ? v : 1;
+}
+
 export function getPatchGrowthStatus(
   patch: GardenPatchState,
   nowMs: number,
@@ -58,7 +64,7 @@ export function getPatchGrowthStatus(
     return { stage: 'empty', progress: 0, remainingSec: 0, isReady: false };
   }
   const def = GARDEN_SEEDS[patch.seed];
-  const durationMs = def.growDurationSec * 1000;
+  const durationMs = (def.growDurationSec * 1000) / growthSpeed;
   const elapsedMs = Math.max(0, nowMs - patch.plantedAt);
   const progress = Math.min(1, elapsedMs / durationMs);
   const remainingSec = Math.max(0, Math.ceil((durationMs - elapsedMs) / 1000));

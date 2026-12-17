@@ -12,7 +12,8 @@ t('catalog has 170+ items, unique ids, sane sizes & prices, every set stocked', 
   assert.equal(new Set(D.FURNITURE.map((f) => f.id)).size, D.FURNITURE.length);
   for (const f of D.FURNITURE) {
     assert.ok(f.w >= 1 && f.d >= 1 && f.w <= 3 && f.d <= 3, f.id);
-    if (f.currency === 'carrot') assert.ok(f.price >= 20 && f.price <= 800, f.id + ' ' + f.price);
+    if (f.currency === 'carrot') assert.ok(f.price >= 10 && f.price <= 400, f.id + ' ' + f.price);
+    assert.ok(D.SHOP_CATEGORIES.some((c) => c.id === D.categoryOf(f)), 'category ' + f.id);
   }
 });
 t('every room is reachable and exits are inside rooms', () => {
@@ -63,11 +64,13 @@ t('placement: bounds, overlap, rugs under, smalls on surfaces, doorway kept clea
   const spot = D.findFreeSpot('entry', [], 'quilt_bed');
   assert.ok(spot && D.canPlace('entry', [], { itemId: 'quilt_bed', ...spot }).ok);
 });
-t('daily shop: 10 furniture + 2 wallpapers + 2 floors + special + weekly featured set', () => {
+t('daily shop: 12 deals + 2 wallpapers + 2 floors + special + weekly featured set', () => {
   const a = D.shopStockFor(20000), a2 = D.shopStockFor(20000), b = D.shopStockFor(20001);
   assert.deepEqual(a, a2);
-  assert.equal(a.furniture.length, 10);
-  assert.equal(new Set(a.furniture).size, 10);
+  assert.equal(a.furniture.length, D.DAILY_FURNITURE);
+  assert.equal(new Set(a.furniture).size, D.DAILY_FURNITURE);
+  for (const c of D.SHOP_CATEGORIES) assert.ok(D.ALWAYS_STOCKED().filter((f) => D.categoryOf(f) === c.id).length >= 5, 'category stocked: ' + c.id);
+  assert.ok(D.dealPrice(100, 'carrot') === 70);
   assert.equal(a.wallpapers.length, 2); assert.equal(a.floorings.length, 2);
   assert.ok(a.featured.items.length >= 4 && !a.furniture.some((id) => a.featured.items.includes(id)), 'featured set separate from daily picks');
   // featured set lasts a whole Monday-to-Sunday week, then changes

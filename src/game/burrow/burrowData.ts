@@ -358,7 +358,51 @@ export const FURNITURE: FurnitureDef[] = [
   F('stone_bench', 'Mossy Stone Bench', 'grotto', 'stone_bench', 2, 1, 200, { interact: 'sit' }),
   F('crystal_shelf', 'Crystal Shelf', 'crystal', 'crystal_shelf', 2, 1, 7, { currency: 'golden', surface: true, surfaceY: 0.9 }),
 ];
+// Prices are kept friendly so a whole home can be furnished: about half the original list price.
+const cheaper = (price: number, currency: 'carrot' | 'golden') =>
+  currency === 'golden' ? Math.max(1, Math.ceil(price * 0.6)) : Math.max(10, Math.round((price * 0.5) / 5) * 5);
+for (const f of FURNITURE) f.price = cheaper(f.price, f.currency);
 export const FURNITURE_BY_ID: Record<string, FurnitureDef> = Object.fromEntries(FURNITURE.map((f) => [f.id, f]));
+
+// ----------------------------------------------------------------------------
+// Shop categories (rooms of the house)
+// ----------------------------------------------------------------------------
+export type ShopCategory = 'living' | 'bedroom' | 'kitchen' | 'bath' | 'nursery' | 'study' | 'garden' | 'lighting' | 'rugs' | 'decor' | 'rare';
+export const SHOP_CATEGORIES: Array<{ id: ShopCategory; name: string; icon: string }> = [
+  { id: 'living', name: 'Living Room', icon: '🛋️' },
+  { id: 'bedroom', name: 'Bedroom', icon: '🛏️' },
+  { id: 'kitchen', name: 'Kitchen', icon: '🍳' },
+  { id: 'bath', name: 'Bath', icon: '🛁' },
+  { id: 'nursery', name: 'Nursery', icon: '🧸' },
+  { id: 'study', name: 'Study & Hobbies', icon: '📚' },
+  { id: 'garden', name: 'Garden & Grotto', icon: '🌿' },
+  { id: 'lighting', name: 'Lighting', icon: '💡' },
+  { id: 'rugs', name: 'Rugs', icon: '🧶' },
+  { id: 'decor', name: 'Little Decor', icon: '🏺' },
+  { id: 'rare', name: 'Rare Crystal', icon: '💎' },
+];
+const MODEL_CATEGORY: Record<string, ShopCategory> = {
+  dresser: 'bedroom', wardrobe: 'bedroom', clock_acorn: 'living', bookcase: 'study', desk: 'study', globe: 'study', ladder: 'study', chess_table: 'study',
+  armchair: 'living', telescope: 'study', planet_stand: 'bedroom', folding_screen: 'bedroom', comet_chair: 'bedroom',
+  umbrella: 'garden', birdbath: 'garden', wheelbarrow: 'garden', birdhouse: 'garden', trellis: 'garden', bench: 'garden', stone_bench: 'garden', frog_fountain: 'garden', lily_planter: 'garden', moss_cushion: 'garden',
+  sled: 'decor', presents: 'decor', nutcracker: 'decor', toy_train: 'nursery', rocking_horse: 'nursery', chest: 'nursery', plush: 'nursery',
+  piano: 'living', gramophone: 'living', aquarium: 'living', bean_bag: 'living', floor_cushions: 'living', fireplace: 'living',
+  boat_bed: 'bedroom', crib: 'nursery', cradle: 'nursery', icebox: 'kitchen', laundry: 'bath', towel_rack: 'bath',
+  shell_chair: 'living', driftwood_table: 'living', rope_shelf: 'living', fir_tree: 'lighting',
+  table_mushroom: 'living', shelf_mushroom: 'living', toadstool: 'living', pouf: 'living', sofa_log: 'living', stump: 'living', shelf_pinecone: 'living',
+  spinning_wheel: 'study', easel: 'study', workbench: 'study', table_sewing: 'study', loom: 'study', pottery_wheel: 'study', kiln: 'study', vase_shelf: 'study', glaze_table: 'study', drying_rack: 'study', big_urn: 'decor',
+  cake_display: 'kitchen', oven: 'kitchen', table_baker: 'kitchen', sacks: 'kitchen', table_round: 'kitchen', counter: 'kitchen', stove: 'kitchen', cupboard: 'kitchen',
+  tub: 'bath', sink: 'bath', low_shelf: 'nursery', table_rect: 'living', chair: 'living', rocking_chair: 'living', plant_fern: 'garden', throne: 'rare',
+};
+const SET_CATEGORY: Partial<Record<FurnitureSetId, ShopCategory>> = { bath: 'bath', kitchen: 'kitchen', bakery: 'kitchen', nursery: 'nursery', garden: 'garden', grotto: 'garden', pottery: 'study', craft: 'study', library: 'study' };
+export function categoryOf(def: FurnitureDef): ShopCategory {
+  if (def.currency === 'golden') return 'rare';
+  if (def.rug) return 'rugs';
+  if (def.interact === 'sleep' && def.set !== 'nursery') return 'bedroom';
+  if (def.light) return 'lighting';
+  if (def.small) return def.set === 'nursery' ? 'nursery' : def.set === 'kitchen' || def.set === 'bakery' ? 'kitchen' : def.set === 'bath' ? 'bath' : 'decor';
+  return MODEL_CATEGORY[def.model] ?? SET_CATEGORY[def.set] ?? 'living';
+}
 
 // ----------------------------------------------------------------------------
 // Wallpaper & flooring
@@ -411,6 +455,7 @@ export const FLOORINGS: FinishDef[] = [
   { id: 'floor_hex', name: 'Hexagon Tiles', price: 150, currency: 'carrot', set: 'bath' },
   { id: 'floor_flagstone', name: 'Garden Flagstones', price: 140, currency: 'carrot', set: 'garden' },
 ];
+for (const f of [...WALLPAPERS, ...FLOORINGS]) if (f.price > 0) f.price = cheaper(f.price, f.currency);
 export const WALLPAPER_BY_ID = Object.fromEntries(WALLPAPERS.map((w) => [w.id, w]));
 export const FLOORING_BY_ID = Object.fromEntries(FLOORINGS.map((w) => [w.id, w]));
 
@@ -640,7 +685,7 @@ function seeded(seed: number) {
 }
 export interface ShopStock {
   day: number;
-  furniture: string[]; // 10 daily picks
+  furniture: string[]; // today's deals (discounted, one each per day)
   wallpaper: string;
   flooring: string;
   wallpapers: string[]; // 2
@@ -649,7 +694,13 @@ export interface ShopStock {
   /** Featured Set of the week: a themed set shown in full (changes every Monday) */
   featured: { set: FurnitureSetId; items: string[] };
 }
-export const DAILY_FURNITURE = 10;
+export const DAILY_FURNITURE = 12;
+/** Today's deals are this much off. */
+export const DEAL_DISCOUNT = 0.3;
+export const dealPrice = (price: number, currency: 'carrot' | 'golden') => (currency === 'golden' ? price : Math.max(5, Math.round((price * (1 - DEAL_DISCOUNT)) / 5) * 5));
+/** Everything the shop always carries (all non-reward furniture). */
+export const ALWAYS_STOCKED = () => FURNITURE.filter((f) => !f.rewardOnly);
+export const ALWAYS_STOCKED_FINISHES = () => [...WALLPAPERS, ...FLOORINGS].filter((f) => f.price > 0 && !f.rewardOnly);
 const FEATURED_SETS: FurnitureSetId[] = ['seaside', 'festive', 'nursery', 'pottery', 'starry', 'cottage', 'garden', 'mushroom', 'woodland', 'bakery', 'library', 'craft', 'bath', 'kitchen', 'cozy'];
 export function featuredSetFor(day: number): { set: FurnitureSetId; items: string[] } {
   // weeks start on Monday (day 0 of the epoch was a Thursday)
@@ -682,7 +733,7 @@ export function shopStockFor(day: number): ShopStock {
     const f = rare[Math.floor(r() * rare.length)];
     special = { id: f.id, price: f.price, currency: 'golden' };
   } else {
-    const big = pool.filter((f) => f.price >= 200 && !furniture.includes(f.id) && !featured.items.includes(f.id));
+    const big = pool.filter((f) => f.price >= 100 && !furniture.includes(f.id) && !featured.items.includes(f.id));
     const f = big[Math.floor(r() * big.length)];
     special = { id: f.id, price: Math.round((f.price * 0.7) / 5) * 5, currency: 'carrot' };
   }
@@ -813,7 +864,7 @@ export function dailyGiftFor(day: number): BurrowMail | null {
   const r = seeded(day * 7 + 3);
   if (r() > 0.5) return null;
   const sender = VILLAGER_LETTERS[Math.floor(r() * VILLAGER_LETTERS.length)];
-  const pool = FURNITURE.filter((f) => !f.rewardOnly && f.currency === 'carrot' && f.price <= 220);
+  const pool = FURNITURE.filter((f) => !f.rewardOnly && f.currency === 'carrot' && f.price <= 120);
   const item = pool[Math.floor(r() * pool.length)];
   return { id: `gift_${day}`, from: sender.from, text: sender.lines[Math.floor(r() * sender.lines.length)], itemId: item.id, sentDay: day, claimed: false };
 }

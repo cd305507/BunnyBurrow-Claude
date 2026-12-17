@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ProceduralMaterialSet } from './materials';
 import { QuestCost, VillageProjectId } from './types';
-import { getTerrainHeight } from './worldData';
+import { getTerrainHeight, PROJECT_SITES } from './worldData';
 
 export interface VillageProjectDef {
   id: VillageProjectId;
@@ -52,8 +52,8 @@ export const VILLAGE_PROJECTS: VillageProjectDef[] = [
     tagline: 'Floral vine archways, nectar flowerbeds & fluttering rainbow butterflies.',
     perkLabel: '+1 bonus Clover or Berry on Orders & Events',
     locationName: 'West Cloverfield Lawn',
-    x: -14.2,
-    z: 10.8,
+    x: -19.5,
+    z: 9.5,
     cost: { clovers: 6, berries: 8, carrots: 18 },
     xpReward: 155,
     scoreReward: 440,
@@ -97,6 +97,84 @@ export const VILLAGE_PROJECTS: VillageProjectDef[] = [
     xpReward: 210,
     scoreReward: 600,
     accentHex: '#8d6ce0',
+  },
+  {
+    id: 'clock_tower',
+    name: 'Village Clock Tower',
+    tagline: 'A tall timber-and-stone tower with a big friendly clock face and a chiming bell.',
+    perkLabel: '10% off everything at Burrow & Bough',
+    locationName: 'North of Cloverfield Square',
+    x: PROJECT_SITES.clock_tower.x,
+    z: PROJECT_SITES.clock_tower.z,
+    cost: { carrots: 24, mushrooms: 6, clovers: 4 },
+    xpReward: 170,
+    scoreReward: 460,
+    accentHex: '#b07a4a',
+  },
+  {
+    id: 'carrot_windmill',
+    name: 'Carrot Windmill & Granary',
+    tagline: 'A whirling red-sailed windmill with a granary full of carrot sacks.',
+    perkLabel: '+3 bonus carrots on every Order Board delivery',
+    locationName: 'West Fields',
+    x: PROJECT_SITES.carrot_windmill.x,
+    z: PROJECT_SITES.carrot_windmill.z,
+    cost: { carrots: 28, berries: 6, clovers: 4 },
+    xpReward: 165,
+    scoreReward: 450,
+    accentHex: '#e4574a',
+  },
+  {
+    id: 'pond_gazebo',
+    name: 'Duck Pond Gazebo',
+    tagline: 'A white lattice gazebo by the pond with benches, lily pots and a family of ducks.',
+    perkLabel: '+25% bonus carrots from Bunny Brigade runs',
+    locationName: 'Lily Pond Shore',
+    x: PROJECT_SITES.pond_gazebo.x,
+    z: PROJECT_SITES.pond_gazebo.z,
+    cost: { carrots: 22, berries: 8, mushrooms: 4 },
+    xpReward: 160,
+    scoreReward: 440,
+    accentHex: '#4aaec9',
+  },
+  {
+    id: 'bandstand',
+    name: 'Village Bandstand',
+    tagline: 'A round striped bandstand with bunting where the village band plays on sunny days.',
+    perkLabel: '+10% XP from all activities',
+    locationName: 'East Lawn',
+    x: PROJECT_SITES.bandstand.x,
+    z: PROJECT_SITES.bandstand.z,
+    cost: { carrots: 26, clovers: 6, berries: 6 },
+    xpReward: 175,
+    scoreReward: 480,
+    accentHex: '#e6b04a',
+  },
+  {
+    id: 'greenhouse',
+    name: 'Garden Greenhouse',
+    tagline: 'A sparkling glass greenhouse full of seedlings, hanging ferns and watering cans.',
+    perkLabel: 'Garden crops grow 30% faster',
+    locationName: 'Behind your Home Burrow',
+    x: PROJECT_SITES.greenhouse.x,
+    z: PROJECT_SITES.greenhouse.z,
+    cost: { carrots: 20, clovers: 8, mushrooms: 6 },
+    xpReward: 165,
+    scoreReward: 450,
+    accentHex: '#5fb06a',
+  },
+  {
+    id: 'treehouse',
+    name: 'Lookout Treehouse',
+    tagline: 'A cozy treehouse on a giant oak with a rope ladder, flag and spyglass.',
+    perkLabel: 'Digby digs new burrow rooms 25% cheaper',
+    locationName: 'West Woods Edge',
+    x: PROJECT_SITES.treehouse.x,
+    z: PROJECT_SITES.treehouse.z,
+    cost: { goldenCarrots: 1, carrots: 24, mushrooms: 6 },
+    xpReward: 190,
+    scoreReward: 520,
+    accentHex: '#8a5a32',
   },
 ];
 
@@ -422,11 +500,11 @@ export function createVillageProjectsSystem(
     projectGroups.set('bakery_patio', g);
   }
 
-  // --- 3. BUTTERFLY CONSERVATORY GARDEN (-14.2, 10.8) ---
+  // --- 3. BUTTERFLY CONSERVATORY GARDEN (-19.5, 9.5) ---
   {
     const g = new THREE.Group();
-    const gy = getTerrainHeight(-14.2, 10.8);
-    g.position.set(-14.2, gy, 10.8);
+    const gy = getTerrainHeight(-19.5, 9.5);
+    g.position.set(-19.5, gy, 9.5);
 
     // Circular floral garden border
     const ring = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(3.6, 0.28, 8, 24)), materials.stone);
@@ -675,6 +753,258 @@ export function createVillageProjectsSystem(
     burrowInteriorGroup.visible = false;
   }
 
+  // ======================================================================
+  // Expansion projects
+  // ======================================================================
+  const std = (color: number, rough = 0.75, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) => trackMat(new THREE.MeshStandardMaterial({ color, roughness: rough, ...extra }));
+  const put = (parent: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
+    const me = new THREE.Mesh(trackGeo(geo), m);
+    me.position.set(x, y, z);
+    me.castShadow = true;
+    me.receiveShadow = true;
+    parent.add(me);
+    return me;
+  };
+  const site = (id: VillageProjectId) => {
+    const def = VILLAGE_PROJECTS.find((p) => p.id === id)!;
+    const g = new THREE.Group();
+    g.position.set(def.x, getTerrainHeight(def.x, def.z), def.z);
+    g.visible = false;
+    outdoorGroup.add(g);
+    projectGroups.set(id, g);
+    return g;
+  };
+  // face the village square
+  const faceSquare = (g: THREE.Group) => (g.rotation.y = Math.atan2(0 - g.position.x, -7 - g.position.z));
+  const stoneM = std(0xb8b0a2, 0.9);
+  const plasterM = std(0xf6ecd6, 0.85);
+  const redRoofM = std(0xc9483a, 0.7);
+  const whiteM = std(0xfbf7ee, 0.6);
+  let clockHands: THREE.Group | null = null;
+  let windSails: THREE.Group | null = null;
+  const ducks: THREE.Group[] = [];
+  const bandBunting: THREE.Mesh[] = [];
+  let treeFlag: THREE.Mesh | null = null;
+
+  // --- Village Clock Tower ---
+  {
+    const g = site('clock_tower');
+    faceSquare(g);
+    put(g, new THREE.CylinderGeometry(2.0, 2.2, 0.4, 8), stoneM, 0, 0.2, 0);
+    put(g, new THREE.BoxGeometry(2.4, 3.2, 2.4), stoneM, 0, 2.0, 0);
+    put(g, new THREE.BoxGeometry(2.2, 3.0, 2.2), plasterM, 0, 5.1, 0);
+    for (const [x, z] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]]) put(g, new THREE.BoxGeometry(0.2, 3.0, 0.2), materials.woodTimber, x, 5.1, z);
+    put(g, new THREE.ConeGeometry(1.95, 2.2, 4), redRoofM, 0, 7.7, 0).rotation.y = Math.PI / 4;
+    put(g, new THREE.SphereGeometry(0.2, 10, 8), goldMat, 0, 8.9, 0);
+    // bell in an open belfry
+    put(g, new THREE.ConeGeometry(0.4, 0.55, 14, 1, true), goldMat, 0, 6.35, 0);
+    // clock faces on all four sides
+    for (let i = 0; i < 4; i++) {
+      const side = new THREE.Group();
+      side.rotation.y = (i * Math.PI) / 2;
+      g.add(side);
+      put(side, new THREE.CircleGeometry(0.78, 32), whiteM, 0, 4.6, 1.12);
+      put(side, new THREE.TorusGeometry(0.8, 0.07, 8, 32), goldMat, 0, 4.6, 1.13);
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2;
+        put(side, new THREE.BoxGeometry(0.05, 0.14, 0.02), std(0x3a2a20), Math.sin(a) * 0.62, 4.6 + Math.cos(a) * 0.62, 1.14).rotation.z = -a;
+      }
+      if (i === 0) {
+        clockHands = new THREE.Group();
+        clockHands.position.set(0, 4.6, 1.15);
+        side.add(clockHands);
+        put(clockHands, new THREE.BoxGeometry(0.06, 0.45, 0.02), std(0x2a1a10), 0, 0.2, 0);
+        const minute = put(clockHands, new THREE.BoxGeometry(0.04, 0.62, 0.02), std(0x2a1a10), 0, 0.28, 0.01);
+        minute.name = 'minute';
+      }
+    }
+    // arched door and flower boxes
+    put(g, new THREE.CircleGeometry(0.55, 20, 0, Math.PI), std(0x8a5a34), 0, 1.4, 1.21);
+    put(g, new THREE.PlaneGeometry(1.1, 1.0), std(0x8a5a34), 0, 0.9, 1.21);
+    for (const sx of [-1, 1]) {
+      put(g, new THREE.BoxGeometry(0.7, 0.2, 0.25), materials.woodTimber, sx * 0.85, 2.6, 1.25);
+      for (let k = 0; k < 4; k++) put(g, new THREE.SphereGeometry(0.09, 8, 6), std([0xf06292, 0xffd54f, 0xfbf7ee, 0x9a7bd8][k], 0.6), sx * 0.85 - 0.25 + k * 0.17, 2.75, 1.27);
+    }
+  }
+
+  // --- Carrot Windmill & Granary ---
+  {
+    const g = site('carrot_windmill');
+    faceSquare(g);
+    put(g, new THREE.CylinderGeometry(1.4, 2.0, 5.5, 12), plasterM, 0, 2.75, 0);
+    for (let i = 0; i < 3; i++) put(g, new THREE.TorusGeometry(1.95 - i * 0.2, 0.06, 6, 24), materials.woodTimber, 0, 1.2 + i * 1.6, 0).rotation.x = Math.PI / 2;
+    put(g, new THREE.ConeGeometry(1.7, 1.8, 12), redRoofM, 0, 6.4, 0);
+    put(g, new THREE.CircleGeometry(0.5, 16, 0, Math.PI), std(0x8a5a34), 0, 1.0, 1.95);
+    put(g, new THREE.PlaneGeometry(1.0, 1.0), std(0x8a5a34), 0, 0.5, 1.96);
+    windSails = new THREE.Group();
+    windSails.position.set(0, 5.0, 1.75);
+    g.add(windSails);
+    put(windSails, new THREE.CylinderGeometry(0.2, 0.2, 0.4, 10), materials.woodTimber, 0, 0, 0).rotation.x = Math.PI / 2;
+    for (let i = 0; i < 4; i++) {
+      const arm = new THREE.Group();
+      arm.rotation.z = (i * Math.PI) / 2;
+      windSails.add(arm);
+      put(arm, new THREE.BoxGeometry(0.12, 3.6, 0.08), materials.woodTimber, 0, 1.9, 0.1);
+      put(arm, new THREE.BoxGeometry(0.75, 2.8, 0.03), std(0xe4574a, 0.8, { side: THREE.DoubleSide }), 0.42, 2.2, 0.12);
+    }
+    // granary hut + carrot sacks
+    const hut = new THREE.Group();
+    hut.position.set(3.0, 0, 0.4);
+    g.add(hut);
+    put(hut, new THREE.BoxGeometry(2.0, 1.6, 1.8), materials.woodPlank, 0, 0.8, 0);
+    put(hut, new THREE.ConeGeometry(1.6, 1.0, 4), std(0xd9a85a, 0.9), 0, 2.1, 0).rotation.y = Math.PI / 4;
+    for (let i = 0; i < 4; i++) {
+      put(g, new THREE.SphereGeometry(0.32, 12, 10), std(0xeee3c8, 1), -2.2 + (i % 2) * 0.55, 0.32 + Math.floor(i / 2) * 0.45, 1.0 + (i % 2) * 0.3).scale.y = 1.2;
+      put(g, new THREE.ConeGeometry(0.08, 0.35, 8), pastelYellowMat, -2.2 + (i % 2) * 0.55, 0.85 + Math.floor(i / 2) * 0.45, 1.0 + (i % 2) * 0.3).material = std(0xf08a2c, 0.6);
+    }
+  }
+
+  // --- Duck Pond Gazebo ---
+  {
+    const g = site('pond_gazebo');
+    g.rotation.y = Math.atan2(10 - g.position.x, 42 - g.position.z);
+    put(g, new THREE.CylinderGeometry(2.4, 2.5, 0.35, 8), materials.woodPlank, 0, 0.18, 0);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      put(g, new THREE.CylinderGeometry(0.09, 0.09, 2.6, 8), whiteM, Math.cos(a) * 2.2, 1.65, Math.sin(a) * 2.2);
+      if (i % 4 !== 0) {
+        const rail = put(g, new THREE.BoxGeometry(1.6, 0.6, 0.05), std(0xfbf7ee, 0.6, { transparent: true, opacity: 0.92 }), Math.cos(a + Math.PI / 8) * 2.05, 0.75, Math.sin(a + Math.PI / 8) * 2.05);
+        rail.rotation.y = -(a + Math.PI / 8) + Math.PI / 2;
+      }
+    }
+    put(g, new THREE.ConeGeometry(2.9, 1.6, 8), std(0x8fb0c8, 0.7), 0, 3.75, 0);
+    put(g, new THREE.SphereGeometry(0.18, 10, 8), goldMat, 0, 4.65, 0);
+    put(g, new THREE.BoxGeometry(2.0, 0.12, 0.5), materials.woodTimber, 0, 0.7, -1.4);
+    for (let i = 0; i < 3; i++) {
+      const pot = put(g, new THREE.CylinderGeometry(0.22, 0.17, 0.3, 12), std(0xc8693e), -1.2 + i * 1.2, 0.5, 1.5);
+      void pot;
+      put(g, new THREE.SphereGeometry(0.18, 8, 6), pastelPinkMat, -1.2 + i * 1.2, 0.75, 1.5);
+    }
+    // little duck family paddling in a ring
+    for (let i = 0; i < 4; i++) {
+      const d = new THREE.Group();
+      const s = i === 0 ? 1 : 0.6;
+      put(d, new THREE.SphereGeometry(0.22 * s, 12, 10), std(i === 0 ? 0xfbf7ee : 0xffe08a, 0.5), 0, 0.12 * s, 0).scale.set(1.3, 0.8, 1);
+      put(d, new THREE.SphereGeometry(0.13 * s, 10, 8), std(i === 0 ? 0xfbf7ee : 0xffe08a, 0.5), 0.2 * s, 0.32 * s, 0);
+      put(d, new THREE.ConeGeometry(0.05 * s, 0.13 * s, 6), std(0xf08a2c, 0.5), 0.36 * s, 0.3 * s, 0).rotation.z = -Math.PI / 2;
+      g.add(d);
+      ducks.push(d);
+    }
+  }
+
+  // --- Village Bandstand ---
+  {
+    const g = site('bandstand');
+    faceSquare(g);
+    put(g, new THREE.CylinderGeometry(2.6, 2.8, 0.7, 12), stoneM, 0, 0.35, 0);
+    put(g, new THREE.CylinderGeometry(2.55, 2.55, 0.08, 12), materials.woodPlank, 0, 0.74, 0);
+    for (let i = 0; i < 3; i++) put(g, new THREE.BoxGeometry(1.2, 0.2, 0.4), stoneM, 0, 0.1 + i * 0.2, 2.75 + 0.4 - i * 0.35);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      put(g, new THREE.CylinderGeometry(0.08, 0.08, 2.6, 8), whiteM, Math.cos(a) * 2.35, 2.05, Math.sin(a) * 2.35);
+    }
+    // striped dome
+    for (let i = 0; i < 12; i++) {
+      const seg = put(g, new THREE.SphereGeometry(2.6, 6, 8, (i / 12) * Math.PI * 2, Math.PI / 6, 0, Math.PI / 2), std(i % 2 ? 0xfbf7ee : 0xe4574a, 0.7, { side: THREE.DoubleSide }), 0, 3.3, 0);
+      seg.scale.y = 0.55;
+    }
+    put(g, new THREE.ConeGeometry(0.2, 0.7, 8), goldMat, 0, 5.0, 0);
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2;
+      const tri = put(g, new THREE.ConeGeometry(0.14, 0.32, 3), std([0xe4574a, 0xffd54f, 0x64b5f6, 0x69d696][i % 4], 0.7), Math.cos(a) * 2.45, 3.1, Math.sin(a) * 2.45);
+      tri.rotation.z = Math.PI;
+      bandBunting.push(tri);
+    }
+    // music stands & a drum
+    put(g, new THREE.CylinderGeometry(0.35, 0.35, 0.45, 16), std(0xe4574a, 0.5), 0.6, 1.0, -0.6);
+    put(g, new THREE.CylinderGeometry(0.36, 0.36, 0.03, 16), whiteM, 0.6, 1.24, -0.6);
+    for (const sx of [-1, 0]) {
+      put(g, new THREE.CylinderGeometry(0.02, 0.02, 1.1, 6), std(0x333333, 0.4), sx * 1.0, 1.3, 0.2);
+      put(g, new THREE.BoxGeometry(0.45, 0.32, 0.03), std(0x333333, 0.4), sx * 1.0, 1.85, 0.2).rotation.x = -0.4;
+    }
+  }
+
+  // --- Garden Greenhouse ---
+  {
+    const g = site('greenhouse');
+    faceSquare(g);
+    const glass = trackMat(new THREE.MeshStandardMaterial({ color: 0xdff4ee, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.32, side: THREE.DoubleSide }));
+    const frame = std(0xfbf7ee, 0.5);
+    put(g, new THREE.BoxGeometry(4.2, 0.35, 3.0), stoneM, 0, 0.17, 0);
+    put(g, new THREE.BoxGeometry(4.0, 2.0, 2.8), glass, 0, 1.35, 0).castShadow = false;
+    const roof = put(g, new THREE.CylinderGeometry(1.4, 1.4, 4.0, 3, 1, true), glass, 0, 2.35, 0);
+    roof.rotation.z = Math.PI / 2;
+    roof.rotation.x = Math.PI / 6 + Math.PI;
+    roof.scale.set(1, 1, 1);
+    roof.castShadow = false;
+    for (let x = -2; x <= 2; x += 1) {
+      put(g, new THREE.BoxGeometry(0.06, 2.0, 0.06), frame, x, 1.35, 1.4);
+      put(g, new THREE.BoxGeometry(0.06, 2.0, 0.06), frame, x, 1.35, -1.4);
+    }
+    put(g, new THREE.BoxGeometry(4.05, 0.06, 0.06), frame, 0, 2.36, 1.4);
+    put(g, new THREE.BoxGeometry(4.05, 0.06, 0.06), frame, 0, 2.36, -1.4);
+    put(g, new THREE.BoxGeometry(4.05, 0.06, 0.06), frame, 0, 3.05, 0);
+    // planters & seedlings
+    for (const z of [-0.8, 0.8]) {
+      put(g, new THREE.BoxGeometry(3.4, 0.45, 0.6), materials.woodPlank, 0, 0.6, z);
+      for (let i = 0; i < 9; i++) put(g, new THREE.SphereGeometry(0.15 + (i % 3) * 0.04, 8, 6), std([0x5f9b45, 0x7fb85a, 0x9fc04a][i % 3], 0.8), -1.5 + i * 0.37, 0.95, z);
+    }
+    for (let i = 0; i < 3; i++) put(g, new THREE.SphereGeometry(0.1, 8, 6), pastelPinkMat, -1 + i, 1.05, 0.8);
+    put(g, new THREE.CylinderGeometry(0.15, 0.17, 0.25, 12), std(0x4aaec9, 0.4, { metalness: 0.3 }), 1.8, 0.48, 1.7);
+  }
+
+  // --- Lookout Treehouse ---
+  {
+    const g = site('treehouse');
+    faceSquare(g);
+    const bark = std(0x7a5232, 0.95);
+    put(g, new THREE.CylinderGeometry(0.75, 1.1, 6.5, 12), bark, 0, 3.25, 0);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const root = put(g, new THREE.CylinderGeometry(0.15, 0.4, 1.5, 8), bark, Math.cos(a) * 1.1, 0.3, Math.sin(a) * 1.1);
+      root.rotation.set(Math.sin(a) * 1.0, 0, -Math.cos(a) * 1.0);
+    }
+    for (const [x, y, z, r] of [[0, 7.6, 0, 2.6], [-1.6, 6.9, 0.6, 1.7], [1.7, 7.1, -0.4, 1.8], [0.4, 8.5, -0.8, 1.7]] as Array<[number, number, number, number]>) put(g, new THREE.IcosahedronGeometry(r, 1), std(0x5f9b45, 0.8), x, y, z);
+    // platform + cabin
+    put(g, new THREE.CylinderGeometry(2.3, 2.3, 0.2, 14), materials.woodPlank, 0, 4.2, 0);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      put(g, new THREE.BoxGeometry(0.07, 0.6, 0.07), materials.woodTimber, Math.cos(a) * 2.2, 4.6, Math.sin(a) * 2.2);
+    }
+    put(g, new THREE.TorusGeometry(2.2, 0.05, 6, 32), materials.woodTimber, 0, 4.9, 0).rotation.x = Math.PI / 2;
+    put(g, new THREE.BoxGeometry(1.8, 1.5, 1.6), materials.woodPlank, 0.2, 5.05, -0.5);
+    put(g, new THREE.ConeGeometry(1.5, 0.9, 4), redRoofM, 0.2, 6.25, -0.5).rotation.y = Math.PI / 4;
+    put(g, new THREE.CircleGeometry(0.3, 16), std(0x2a1a10), 0.2, 5.2, 0.31);
+    // rope ladder
+    for (const sx of [-0.28, 0.28]) put(g, new THREE.CylinderGeometry(0.025, 0.025, 4.2, 6), std(0xd9c290, 1), 1.6 + sx, 2.1, 1.6);
+    for (let i = 0; i < 9; i++) put(g, new THREE.BoxGeometry(0.62, 0.05, 0.08), materials.woodTimber, 1.6, 0.3 + i * 0.45, 1.6);
+    // flag
+    put(g, new THREE.CylinderGeometry(0.03, 0.03, 1.6, 6), materials.woodTimber, -1.5, 5.1, -1.2);
+    treeFlag = put(g, new THREE.PlaneGeometry(0.8, 0.5), std(0xe6b04a, 0.7, { side: THREE.DoubleSide }), -1.1, 5.65, -1.2);
+  }
+
+  const updateExpansion = (time: number) => {
+    if (clockHands) {
+      const now = new Date();
+      clockHands.rotation.z = -((now.getHours() % 12) / 12) * Math.PI * 2;
+      const mn = clockHands.getObjectByName('minute');
+      if (mn) {
+        mn.parent!.rotation.z = clockHands.rotation.z;
+        mn.rotation.z = -(now.getMinutes() / 60) * Math.PI * 2 - clockHands.rotation.z;
+      }
+    }
+    if (windSails && projectGroups.get('carrot_windmill')?.visible) windSails.rotation.z = time * 0.7;
+    if (projectGroups.get('pond_gazebo')?.visible) {
+      ducks.forEach((d, i) => {
+        const a = time * 0.25 - i * 0.35;
+        d.position.set(Math.cos(a) * 2.6, Math.sin(time * 2 + i) * 0.03 - 0.12, Math.sin(a) * 2.6 + 8.0);
+        d.rotation.y = -a;
+      });
+    }
+    if (projectGroups.get('bandstand')?.visible) bandBunting.forEach((b, i) => (b.rotation.x = Math.sin(time * 2 + i) * 0.15));
+    if (treeFlag) treeFlag.rotation.y = Math.sin(time * 2.2) * 0.25;
+  };
+
   const syncBuilt = (builtIds: VillageProjectId[]) => {
     const builtSet = new Set(builtIds);
     projectGroups.forEach((grp, id) => {
@@ -684,6 +1014,7 @@ export function createVillageProjectsSystem(
   };
 
   const update = (time: number, _dt: number) => {
+    updateExpansion(time);
     if (seesawBeam && projectGroups.get('bunny_playground')?.visible) {
       seesawBeam.rotation.z = Math.sin(time * 1.8) * 0.24;
     }

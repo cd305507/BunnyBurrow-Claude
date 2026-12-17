@@ -25,6 +25,7 @@ import {
   getPatchGrowthStatus,
   getPatchWorldPos,
   isFullSunflowerGarden,
+  setGardenGrowthSpeed,
 } from './garden';
 import {
   INTERIOR_ACTIVITIES,
@@ -354,6 +355,7 @@ export function mountBunnyburrowEngine(
 
   const villageProjects = createVillageProjectsSystem(materials);
   villageProjects.syncBuilt(saveState.builtProjects);
+  setGardenGrowthSpeed(saveState.builtProjects.includes('greenhouse') ? 1 / 0.7 : 1);
   scene.add(villageProjects.outdoorGroup);
   const burrowDoorDef = HOUSE_DOORS[0];
   villageProjects.burrowInteriorGroup.position.set(
@@ -644,7 +646,7 @@ export function mountBunnyburrowEngine(
   };
 
   const awardXp = (amount: number, suppressLevelToast = false): boolean => {
-    const mult = saveState.builtProjects.includes('bunny_playground') ? 1.15 : 1.0;
+    const mult = (saveState.builtProjects.includes('bunny_playground') ? 1.15 : 1.0) + (saveState.builtProjects.includes('bandstand') ? 0.1 : 0);
     const finalAmount = Math.max(1, Math.round(amount * mult));
     const prevLevel = getLevelInfo(saveState.xp, saveState.rescuedBabies.length).level;
     saveState.xp += finalAmount;
@@ -1793,6 +1795,7 @@ export function mountBunnyburrowEngine(
     npcs.cheerForOrder(order.requester, ORDER_BOARD_POS.x, ORDER_BOARD_POS.z);
     collectibles.spawnEffectBurst(ORDER_BOARD_POS.x, playerPos.y + 0.7, ORDER_BOARD_POS.z, 'golden_carrot', 14);
     const patioMult = saveState.builtProjects.includes('bakery_patio') ? 1.25 : 1.0;
+    if (saveState.builtProjects.includes('carrot_windmill')) saveState.carrots += 3;
     const xpEarned = Math.round(order.xpReward * patioMult);
     const scoreEarned = Math.round(order.scoreReward * patioMult);
     if (saveState.builtProjects.includes('butterfly_garden')) {
@@ -1827,6 +1830,7 @@ export function mountBunnyburrowEngine(
       spendCost(order.cost);
       saveState.ordersCompleted += 1;
       count += 1;
+      if (saveState.builtProjects.includes('carrot_windmill')) saveState.carrots += 3;
       totalXp += Math.round(order.xpReward * patioMult);
       totalScore += Math.round(order.scoreReward * patioMult);
       if (saveState.builtProjects.includes('butterfly_garden')) {
@@ -4170,6 +4174,7 @@ export function mountBunnyburrowEngine(
     babyBunnies.syncRescued(saveState.rescuedBabies);
     costumeBubbles.syncUnlocked(new Set(saveState.unlockedCostumes));
     villageProjects.syncBuilt(saveState.builtProjects);
+    setGardenGrowthSpeed(saveState.builtProjects.includes('greenhouse') ? 1 / 0.7 : 1);
     burrowGarden.syncState(saveState.garden, Date.now());
     worldEvents.cancelHideAndSeek();
     reactiveWorld.resetCrates();
@@ -4251,7 +4256,7 @@ export function mountBunnyburrowEngine(
       }
       const safeScore = Math.max(0, Math.round(scoreEarned));
       const safeXp = Math.max(0, Math.round(xpEarned));
-      const safeCarrots = Math.max(0, Math.round(bonusCarrots));
+      const safeCarrots = Math.max(0, Math.round(bonusCarrots * (saveState.builtProjects.includes('pond_gazebo') ? 1.25 : 1)));
       const isNewBest = safeScore > saveState.brigadeBestScore;
       if (isNewBest) {
         saveState.brigadeBestScore = safeScore;
@@ -4299,6 +4304,7 @@ export function mountBunnyburrowEngine(
       spendCost(def.cost);
       saveState.builtProjects = [...saveState.builtProjects, projectId];
       villageProjects.syncBuilt(saveState.builtProjects);
+      setGardenGrowthSpeed(saveState.builtProjects.includes('greenhouse') ? 1 / 0.7 : 1);
       bunnyAudio.playRescueChime();
       if (!currentInterior) {
         collectibles.spawnEffectBurst(

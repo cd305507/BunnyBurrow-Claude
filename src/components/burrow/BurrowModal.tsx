@@ -598,8 +598,10 @@ export function BurrowModal({ getSave, commitBurrow, appearance, onCustomize, on
   selectedRef.current = selected;
 
   // ------------------------------------------------------------ digging
+  const digDiscount = (initial.save.builtProjects as string[]).includes('treehouse') ? 0.75 : 1;
+  const digCostOf = (id: BurrowRoomId) => Math.round((ROOM_BY_ID[id].digCost * digDiscount) / 5) * 5;
   const dig = (e: ExitDef) => {
-    const def = ROOM_BY_ID[e.to];
+    const def = { ...ROOM_BY_ID[e.to], digCost: digCostOf(e.to) };
     const b = cloneBurrow(burrowRef.current);
     if (b.dug.includes(e.to)) return;
     if (wallet.carrots < def.digCost) {
@@ -829,6 +831,7 @@ export function BurrowModal({ getSave, commitBurrow, appearance, onCustomize, on
                     if (r !== roomId) goRoom(r);
                   }}
                   onDig={(e) => openDig(e)}
+                  costOf={digCostOf}
                 />
               )}
               {panel === 'mail' && (
@@ -861,7 +864,7 @@ export function BurrowModal({ getSave, commitBurrow, appearance, onCustomize, on
               )}
               {panel === 'review' && <ReviewPanel burrow={burrow} preview={preview} />}
               {panel === 'dig' && digTarget && (() => {
-                const def = ROOM_BY_ID[digTarget.to];
+                const def = { ...ROOM_BY_ID[digTarget.to], digCost: digCostOf(digTarget.to) };
                 const afford = wallet.carrots >= def.digCost;
                 return (
                   <div className="space-y-3">
@@ -999,7 +1002,7 @@ function ReviewPanel({ burrow, preview }: { burrow: BurrowSave; preview: ReviewB
   );
 }
 
-function BurrowMap({ burrow, current, onRoom, onDig }: { burrow: BurrowSave; current: BurrowRoomId; onRoom: (r: BurrowRoomId) => void; onDig: (e: ExitDef) => void }) {
+function BurrowMap({ burrow, current, onRoom, onDig, costOf }: { burrow: BurrowSave; current: BurrowRoomId; onRoom: (r: BurrowRoomId) => void; onDig: (e: ExitDef) => void; costOf: (r: BurrowRoomId) => number }) {
   // ant-farm cross-section: 5 levels × 3 columns
   const W = 330, LH = 74, top = 40;
   const pos = (id: BurrowRoomId) => {
@@ -1050,7 +1053,7 @@ function BurrowMap({ burrow, current, onRoom, onDig }: { burrow: BurrowSave; cur
               </text>
               {!isDug && (
                 <text x={p.x + p.w / 2} y={p.y + p.h / 2 + 9} textAnchor="middle" fontSize="9.5" fontWeight="800" fill={reachable ? '#ffd36a' : '#c9a27a'}>
-                  {reachable ? `Dig · ${r.digCost}🥕` : 'Locked'}
+                  {reachable ? `Dig · ${costOf(r.id)}🥕` : 'Locked'}
                 </text>
               )}
               {r.id === current && <circle cx={p.x + 10} cy={p.y + 10} r="5" fill="#ffd36a" />}

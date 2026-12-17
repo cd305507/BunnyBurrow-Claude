@@ -3068,7 +3068,9 @@ export function buildWorldEnvironment(
     padRing.rotation.x = -Math.PI / 2;
     padRing.position.y = 0.06;
 
-    g.add(pole, baseStone, crossBar, signBoard, pennant1, pennant2, padRing);
+    // only the glowing ring here; the red banner + flag behind it mark the entrance
+    void pole; void baseStone; void crossBar; void signBoard; void pennant1; void pennant2;
+    g.add(padRing);
     g.position.set(b.x, getTerrainHeight(b.x, b.z), b.z);
     g.rotation.y = b.rotation;
     group.add(g);
@@ -5392,8 +5394,10 @@ export function buildWorldEnvironment(
   {
     const toVillage = new THREE.Vector2(0 - BRIGADE_POST_POS.x, -7 - BRIGADE_POST_POS.z).normalize();
     const side = new THREE.Vector2(-toVillage.y, toVillage.x);
-    const bx = BRIGADE_POST_POS.x + side.x * 4.3;
-    const bz = BRIGADE_POST_POS.z + side.y * 4.3;
+    void side;
+    // stands just behind the ring, facing the village path
+    const bx = BRIGADE_POST_POS.x - toVillage.x * 3.9;
+    const bz = BRIGADE_POST_POS.z - toVillage.y * 3.9;
     const g = new THREE.Group();
     g.position.set(bx, getTerrainHeight(bx, bz), bz);
     g.rotation.y = Math.atan2(toVillage.x, toVillage.y);
@@ -5469,7 +5473,12 @@ export function buildWorldEnvironment(
 
   addLandmark(0, -7, getTerrainHeight(0, -7) + 2.9, 7.4, 0x2fb85d, '🏡', 'Cloverfield Square', '#2fb85d');
   addLandmark(ORDER_BOARD_POS.x + 1.7, ORDER_BOARD_POS.z - 0.9, getTerrainHeight(ORDER_BOARD_POS.x + 1.7, ORDER_BOARD_POS.z - 0.9), 9.2, 0xf28c28, '📋', 'Village Orders', '#f28c28');
-  addLandmark(BRIGADE_POST_POS.x - 1.4, BRIGADE_POST_POS.z - 0.6, getTerrainHeight(BRIGADE_POST_POS.x - 1.4, BRIGADE_POST_POS.z - 0.6), 9.6, 0xe8455e, '🥕', 'Bunny Brigade', '#e8455e');
+  {
+    const tv = new THREE.Vector2(0 - BRIGADE_POST_POS.x, -7 - BRIGADE_POST_POS.z).normalize();
+    const fx = BRIGADE_POST_POS.x - tv.x * 4.1 + tv.y * 2.1;
+    const fz = BRIGADE_POST_POS.z - tv.y * 4.1 - tv.x * 2.1;
+    addLandmark(fx, fz, getTerrainHeight(fx, fz), 9.6, 0xe8455e, '🥕', 'Bunny Brigade', '#e8455e');
+  }
   const updateLandmarks = (camPos: THREE.Vector3, time: number) => {
     for (const f of landmarkFlags) {
       const p = f.geo.attributes.position as THREE.BufferAttribute;
