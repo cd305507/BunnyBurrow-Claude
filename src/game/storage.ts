@@ -1,3 +1,4 @@
+import { defaultBurrow, normalizeBurrow } from './burrow/burrowData';
 import {
   CountrysideOrder,
   GARDEN_MAX_PATCHES,
@@ -196,6 +197,7 @@ export function createDefaultSave(
     hideAndSeekWins: 0,
     eventsCompleted: 0,
     garden: createDefaultGarden(),
+    burrow: defaultBurrow(),
     exploredCells: ['0,1', '0,2'],
     trailPoints: [{ x: 0, z: 11.4 }],
     activeOrder: createOrderForIndex(0),
@@ -325,6 +327,7 @@ export function normalizeSaveData(raw: Partial<SaveData> | null | undefined): Sa
         ? Math.round(raw.eventsCompleted)
         : 0,
     garden: normalizeGardenState(raw.garden),
+    burrow: normalizeBurrow(raw.burrow),
     exploredCells: Array.isArray(raw.exploredCells)
       ? raw.exploredCells
       : defaults.exploredCells,

@@ -1,3 +1,4 @@
+import type { BurrowSave } from './burrow/burrowData';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -120,7 +121,9 @@ export type EngineShortcutAction =
   | 'projects'
   | 'merchant'
   | 'garden'
-  | 'seed_shop';
+  | 'seed_shop'
+  | 'burrow'
+  | 'furniture_shop';
 
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
@@ -158,6 +161,8 @@ export interface BunnyburrowEngine {
   cancelHideAndSeek: () => void;
   triggerWorldEvent: (kind?: WorldEventKind) => void;
   executeMerchantTrade: (offer: MerchantTradeOffer) => boolean;
+  /** Apply a burrow change, paying carrots/golden carrots (negative = receive). False if unaffordable. */
+  commitBurrow: (next: BurrowSave, cost?: { carrots?: number; golden?: number; xp?: number }) => boolean;
   regrowCountryside: () => number;
   getSaveData: () => SaveData;
   loadSave: (nextSave: SaveData) => void;
@@ -1271,6 +1276,14 @@ export function mountBunnyburrowEngine(
 
   const startEnterHouse = (door: HouseDoorDef) => {
     if (pendingDoorAction || doorCooldown > 0) return;
+    // Your Underground Burrow opens as its own full-screen home instead of the old single room
+    if (door.id === 'player_burrow') {
+      bunnyAudio.playDoorTransition(true);
+      if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
+      doorCooldown = 1.2;
+      callbacks.onShortcut('burrow');
+      return;
+    }
     doorDwellTimer = 0;
     pendingDoorAction = { type: 'enter', door };
     doorFadeTimer = 0.34;
@@ -4289,6 +4302,20 @@ export function mountBunnyburrowEngine(
       worldEvents.triggerNextWorldEvent(kind);
       saveState.trackedGoalId = 'active_world_event';
       pushHudSnapshot(false);
+    },
+    commitBurrow: (next, cost = {}) => {
+      const c = Math.round(cost.carrots ?? 0);
+      const g = Math.round(cost.golden ?? 0);
+      if (c > 0 && saveState.carrots < c) return false;
+      if (g > 0 && saveState.goldenCarrots < g) return false;
+      saveState.carrots = Math.max(0, saveState.carrots - c);
+      saveState.goldenCarrots = Math.max(0, saveState.goldenCarrots - g);
+      saveState.burrow = JSON.parse(JSON.stringify(next));
+      if (cost.xp) awardXp(cost.xp);
+      worldEnv.setBurrowPlaque?.(!!saveState.burrow?.rewardsClaimed.includes('rate_A'));
+      persistProgress(true);
+      pushHudSnapshot(false);
+      return true;
     },
     executeMerchantTrade: (offer: MerchantTradeOffer) => {
       if (!canAffordCost(offer.cost)) return false;

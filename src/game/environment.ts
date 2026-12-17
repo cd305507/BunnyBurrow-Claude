@@ -37,6 +37,8 @@ import {
 
 export interface WorldEnvironment {
   group: THREE.Group;
+  /** Shows the gold Home Society plaque on the burrow door. */
+  setBurrowPlaque?: (on: boolean) => void;
   triggerMushroomBounce: (index: number) => void;
   triggerRegrowBellSwing: () => void;
   triggerCrystalArchChime: () => void;

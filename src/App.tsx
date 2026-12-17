@@ -67,7 +67,9 @@ type ActiveModal =
   | 'projects'
   | 'merchant'
   | 'garden'
-  | 'seed_shop';
+  | 'seed_shop'
+  | 'burrow'
+  | 'furniture_shop';
 
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);

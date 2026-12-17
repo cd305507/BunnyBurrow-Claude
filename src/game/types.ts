@@ -486,6 +486,8 @@ export interface SaveData {
   appearance: BunnyAppearance;
   settings: GameSettings;
   lastSavedAt: number;
+  /** Your Underground Burrow (rooms, furniture, mail, reviews). Optional so old saves still load. */
+  burrow?: import('./burrow/burrowData').BurrowSave;
 }
 
 export interface CloudSaveSlotMeta {
